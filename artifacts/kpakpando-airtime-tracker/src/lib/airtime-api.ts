@@ -17,13 +17,13 @@ import {
 } from "@workspace/api-client-react";
 
 export type AirtimeEntry = BaseEntry & {
-  slotInfo?: Record<string, { until?: string; news?: boolean }>;
+  slotInfo?: Record<string, { until?: string; news?: boolean; days?: Weekday[] }>;
   pausedAt?: string | null;
   pauseReason?: string | null;
   history?: { event: string; at: string; reason?: string }[];
 };
 
-export type AirtimeEntryInput = BaseInput & { slotInfo?: Record<string, { until?: string; news?: boolean }>; };
+export type AirtimeEntryInput = BaseInput & { slotInfo?: Record<string, { until?: string; news?: boolean; days?: Weekday[] }>; };
 
 export type {
   AirtimeType,
@@ -346,4 +346,20 @@ export function slotLabel(entry: Pick<AirtimeEntry, "slotInfo">, time: string): 
   if (info?.news) return `After ${to12h(time)} news`;
   if (info?.until) return `${to12h(time)} – ${to12h(info.until)}`;
   return to12h(time);
+}
+
+export function airsOn(entry: Pick<AirtimeEntry, "slotInfo">, time: string, weekday: Weekday): boolean {
+  const days = entry.slotInfo?.[time]?.days;
+  return !days || days.includes(weekday);
+}
+
+export function planText(entry: Pick<AirtimeEntry, "slotInfo" | "timeSlots">, join = " · "): string {
+  if (!entry.timeSlots.some(time => entry.slotInfo?.[time]?.days)) {
+    return entry.timeSlots.map(time => slotLabel(entry, time)).join(join);
+  }
+  const week: Weekday[] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  return week.flatMap(day => {
+    const times = entry.timeSlots.filter(time => airsOn(entry, time, day));
+    return times.length ? [`${day.slice(0, 3)}: ${times.map(time => slotLabel(entry, time)).join(", ")}`] : [];
+  }).join(join);
 }

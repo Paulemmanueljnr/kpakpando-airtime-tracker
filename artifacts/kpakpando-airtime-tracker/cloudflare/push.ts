@@ -207,7 +207,7 @@ async function checkAlerts(env: PushEnv): Promise<void> {
       }
       const due = rows.filter((row) => {
         const days = parseList(row.days_of_week);
-        return parseList(row.time_slots).includes(p.time) && (days.length === 0 || days.includes(p.weekday));
+        return parseList(row.time_slots).includes(p.time) && (JSON.parse(row.slot_info || "{}")[p.time]?.days?.includes(p.weekday) ?? true) && (days.length === 0 || days.includes(p.weekday));
       });
       if (due.length === 0) continue;
 

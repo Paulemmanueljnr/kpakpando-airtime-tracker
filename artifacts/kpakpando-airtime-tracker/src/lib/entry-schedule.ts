@@ -43,6 +43,6 @@ export function findScheduleClashes(
 
     const existingDays = daysForSchedule(existing.type, existing.daysOfWeek);
     if (!hasMatchingWeekday(overlapStart, overlapEnd, existingDays, newDays)) return false;
-    return existing.timeSlots.some(time => newTimes.has(time));
+    return existing.timeSlots.some(time => newTimes.has(time) && weekdays.some(day => (existing.slotInfo?.[time]?.days?.includes(day) ?? true) && (input.slotInfo?.[time]?.days?.includes(day) ?? true)));
   });
 }

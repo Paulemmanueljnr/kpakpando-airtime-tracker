@@ -8,7 +8,7 @@ import { OnAirAlarm } from '@/components/on-air-alarm';
 import { useOnlineStatus } from '@/hooks/use-online-status';
 import { findScheduleClashes } from '@/lib/entry-schedule';
 import stationLogo from '@assets/kpakpando_logo_original_1791056328993.png';
-import { to12h, slotLabel, setPaused,
+import { to12h, slotLabel, airsOn, planText, setPaused,
   useCreateEntry,
   useDeleteEntry,
   useGetDashboardSummary,
@@ -174,7 +174,7 @@ function Dashboard({ expired = false }: { expired?: boolean }) {
   const onAirSlots = useMemo(() => activeEntries
     .filter(entry => !entry.pausedAt && entry.startDate <= today && entry.endDate >= today)
     .filter(entry => entry.type !== 'Sponsored Program' || entry.daysOfWeek.length === 0 || entry.daysOfWeek.includes(todayWeekday))
-    .flatMap(entry => entry.timeSlots.map(time => ({ entry, time })))
+    .flatMap(entry => entry.timeSlots.filter(time => airsOn(entry, time, todayWeekday)).map(time => ({ entry, time })))
     .sort((a, b) => a.time.localeCompare(b.time)), [activeEntries, today, todayWeekday]);
   const nextSlotIndex = onAirSlots.findIndex(slot => slot.time >= currentTime);
   const source = expired ? expiredEntries : activeEntries;
@@ -341,7 +341,7 @@ function EntryRow({ entry, expired, online, onPause, onEdit, onRenew, onDelete }
     <div className="entry-main"><div className={`type-mark ${entry.type === 'Sponsored Program' ? 'program' : ''}`}>{entry.type === 'Jingle' ? <FileAudio /> : <Mic2 />}</div><div style={{ minWidth: 0 }}><div className="entry-title">{entry.title}{entry.pausedAt && <span style={{ marginLeft: 8, padding: '1px 8px', borderRadius: 99, background: '#8884', fontSize: 11 }}>Paused{entry.pauseReason ? ` · ${entry.pauseReason}` : ''}</span>}</div><details style={{ fontSize: 11 }}><summary>History</summary>{[{ event: 'created', at: entry.createdAt, reason: '' }, ...(entry.history ?? [])].map((item, i) => <div key={i}>{item.event} · {formatDate(getLagosToday(new Date(item.at)))}{item.reason ? ` · ${item.reason}` : ''}</div>)}</details><div className="entry-client">{entry.client} <span style={{ padding: '0 4px' }}>·</span> {entry.type}</div></div></div>
     <div className="status-cell"><div className="cell-label">Contract</div><div className="status-line"><span className="status-dot" style={{ '--status-color': entry.pausedAt ? '#888888' : status === 'expiring-soon' ? '#b48428' : status === 'expired' ? '#a94439' : status === 'not-started' ? '#607883' : '#38816c' } as React.CSSProperties} /><span style={entry.pausedAt ? { background: '#8883', color: 'inherit' } : undefined} className={`badge ${status === 'expiring-soon' ? 'expiring-state' : status === 'not-started' ? 'start-state' : status === 'expired' ? 'expired-state' : 'active-state'}`}>{statusText}</span></div></div>
     <div className="expiry-cell"><div className="cell-label">{expired ? 'Ended' : 'Countdown'}</div><div className="cell-value">{expired ? getEntryCountdown(entry) : getEntryCountdown(entry)}</div></div>
-    <div className="schedule-cell"><div className="cell-label">Airing · dates</div><div className="cell-value schedule-info"><div className="schedule-primary">{entry.timeSlots.map(time => slotLabel(entry, time)).join(' · ') || 'No time set'}</div><div className="schedule-secondary">{formatDate(entry.startDate)} – {formatDate(entry.endDate)}</div>{entry.type === 'Sponsored Program' && <div className="schedule-secondary">{entry.daysOfWeek.length ? entry.daysOfWeek.map(day => day.slice(0, 3)).join(' · ') : 'Every day'}</div>}</div></div>
+    <div className="schedule-cell"><div className="cell-label">Airing · dates</div><div className="cell-value schedule-info"><div className="schedule-primary">{planText(entry) || 'No time set'}</div><div className="schedule-secondary">{formatDate(entry.startDate)} – {formatDate(entry.endDate)}</div>{entry.type === 'Sponsored Program' && <div className="schedule-secondary">{entry.daysOfWeek.length ? entry.daysOfWeek.map(day => day.slice(0, 3)).join(' · ') : 'Every day'}</div>}</div></div>
     <div className="payment-cell"><div className="cell-label">Payment</div><span className={`badge ${entry.paymentStatus === 'Paid' ? 'paid' : 'unpaid'}`}>{entry.paymentStatus === 'Paid' ? <Check size={11} /> : <CreditCard size={11} />}{entry.paymentStatus}</span></div>
      <div className="entry-actions">{expired ? <><button className="icon-btn" title={online ? 'Renew entry' : 'Reconnect to renew'} aria-label={`Renew ${entry.title}`} onClick={onRenew} disabled={!online} data-testid={`button-renew-${entry.id}`}><RotateCw /></button><button className="icon-btn" title={online ? 'Permanently delete' : 'Reconnect to delete'} aria-label={`Permanently delete ${entry.title}`} onClick={onDelete} disabled={!online} data-testid={`button-delete-${entry.id}`}><Trash2 /></button></> : <><button type="button" className="icon-btn" onClick={onPause} disabled={!online || isDemoMode} title={entry.pausedAt ? 'Resume advert' : 'Pause advert'} aria-label={`${entry.pausedAt ? 'Resume' : 'Pause'} ${entry.title}`}>{entry.pausedAt ? <PlayIcon /> : <PauseIcon />}</button><button className="icon-btn" title={online ? 'Edit entry' : 'Reconnect to edit'} aria-label={`Edit ${entry.title}`} onClick={onEdit} disabled={!online} data-testid={`button-edit-${entry.id}`}><Pencil /></button><button className="icon-btn" title={online ? 'Renew entry' : 'Reconnect to renew'} aria-label={`Renew ${entry.title}`} onClick={onRenew} disabled={!online} data-testid={`button-renew-${entry.id}`}><RotateCw /></button><button className="icon-btn" title={online ? 'Remove entry' : 'Reconnect to delete'} aria-label={`Remove ${entry.title}`} onClick={onDelete} disabled={!online} data-testid={`button-remove-${entry.id}`}><Trash2 /></button></>}</div>
   </article>;
@@ -356,15 +356,20 @@ function EntryModal({ entries, state, busy, online, error, onClose, onSubmit }: 
   const [payment, setPayment] = useState(existing?.paymentStatus ?? 'Unpaid');
   const [startDate, setStartDate] = useState(isRenew ? getLagosToday() : existing?.startDate ?? getLagosToday());
   const [endDate, setEndDate] = useState(isRenew ? addDays(getLagosToday(), 30) : existing?.endDate ?? addDays(getLagosToday(), 30));
-  const [times, setTimes] = useState(() => (existing?.timeSlots.length ? existing.timeSlots : ['']).map(time => {
+  const [times, setTimes] = useState(() => (existing?.timeSlots.length ? existing.timeSlots : ['']).flatMap(time => {
     const [h, m] = time.split(':');
     const info = existing?.slotInfo?.[time];
     const [uh, um] = (info?.until ?? '').split(':');
     const end = info?.until ? { h2: String(Number(uh) % 12 || 12), m2: um, p2: Number(uh) < 12 ? 'AM' : 'PM' } : { h2: '', m2: '00', p2: 'AM' };
     const k = info?.news ? 'news' : info?.until ? 'between' : 'at';
-    return time ? { k, ...end, h: String(Number(h) % 12 || 12), m, p: Number(h) < 12 ? 'AM' : 'PM' } : { k, ...end, h: '', m: '00', p: 'AM' };
+    const row = time ? { k, ...end, h: String(Number(h) % 12 || 12), m, p: Number(h) < 12 ? 'AM' : 'PM' } : { k, ...end, h: '', m: '00', p: 'AM' };
+    const planned = Object.values(existing?.slotInfo ?? {}).some(item => item.days);
+    return (planned ? info?.days ?? weekdays : ['']).map(d => ({ d: d as string, ...row }));
   }));
   const setTime = (index: number, part: 'k' | 'h' | 'm' | 'p' | 'h2' | 'm2' | 'p2', value: string) => setTimes(current => current.map((row, i) => i === index ? { ...row, [part]: value } : row));
+  const [weekly, setWeekly] = useState(() => Object.values(existing?.slotInfo ?? {}).some(info => info.days));
+  const [day, setDay] = useState<Weekday>('Monday');
+  const blank = (d: string) => ({ d, k: 'at', h: '', m: '00', p: 'AM', h2: '', m2: '00', p2: 'AM' });
   const [days, setDays] = useState<Weekday[]>(existing?.daysOfWeek ?? []);
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [validation, setValidation] = useState('');
@@ -372,14 +377,18 @@ function EntryModal({ entries, state, busy, online, error, onClose, onSubmit }: 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!online) return setValidation('You are offline. Reconnect before saving changes.');
-    const slots = times.filter(row => row.h).map(row => `${String(Number(row.h) % 12 + (row.p === 'PM' ? 12 : 0)).padStart(2, '0')}:${row.m}`);
+    const used = weekly ? times.filter(row => row.d && row.h) : times;
+    const slots = used.filter(row => row.h).map(row => `${String(Number(row.h) % 12 + (row.p === 'PM' ? 12 : 0)).padStart(2, '0')}:${row.m}`);
     if (!client.trim() || !title.trim()) return setValidation('Client and title are required.');
     if (!startDate || !endDate || endDate < startDate) return setValidation('End date must be on or after the start date.');
-    if (!slots.length || slots.length < times.length) return setValidation('Choose an hour for every airing time, or remove the empty one.');
+    if (!slots.length || slots.length < used.length) return setValidation('Choose an hour for every airing time, or remove the empty one.');
     const to24 = (h: string, m: string, p: string) => `${String(Number(h) % 12 + (p === 'PM' ? 12 : 0)).padStart(2, '0')}:${m}`;
-    const slotInfo: Record<string, { until?: string; news?: boolean }> = {};
-    for (const row of times) {
+    const slotInfo: Record<string, { until?: string; news?: boolean; days?: Weekday[] }> = {};
+    const kinds: Record<string, string> = {};
+    for (const row of used) {
       const start = to24(row.h, row.m, row.p);
+      const kind = row.k === 'between' ? `${row.k} ${to24(row.h2, row.m2, row.p2)}` : row.k;
+      if ((kinds[start] ??= kind) !== kind) return setValidation(`${to12h(start)} is set up two different ways. Use the same choice each time, or change the minute.`);
       if (row.k === 'news') slotInfo[start] = { news: true };
       if (row.k === 'between') {
         const until = to24(row.h2, row.m2, row.p2);
@@ -387,8 +396,12 @@ function EntryModal({ entries, state, busy, online, error, onClose, onSubmit }: 
         slotInfo[start] = { until };
       }
     }
+    if (weekly) for (const row of used) {
+      const start = to24(row.h, row.m, row.p);
+      slotInfo[start] = { ...slotInfo[start], days: weekdays.filter(d => used.some(r => r.d === d && to24(r.h, r.m, r.p) === start)) };
+    }
     setValidation('');
-    onSubmit({ slotInfo, type, client: client.trim(), title: title.trim(), paymentStatus: payment, startDate, endDate, timeSlots: Array.from(new Set(slots)).sort(), daysOfWeek: type === 'Sponsored Program' ? days : [], notes: notes.trim() || undefined });
+    onSubmit({ slotInfo, type, client: client.trim(), title: title.trim(), paymentStatus: payment, startDate, endDate, timeSlots: Array.from(new Set(slots)).sort(), daysOfWeek: type === 'Sponsored Program' && !weekly ? days : [], notes: notes.trim() || undefined });
   };
   const heading = state.kind === 'create' ? 'Add airtime' : state.kind === 'renew' ? 'Renew airtime' : 'Edit airtime';
   return <div className="modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
@@ -404,30 +417,37 @@ function EntryModal({ entries, state, busy, online, error, onClose, onSubmit }: 
           <div className="field"><label htmlFor="entry-start">Start date</label><input id="entry-start" type="date" value={startDate} onChange={event => setStartDate(event.target.value)} data-testid="input-start-date" /></div>
           <div className="field"><label htmlFor="entry-end">End date</label><input id="entry-end" type="date" value={endDate} onChange={event => setEndDate(event.target.value)} data-testid="input-end-date" /></div>
           <div className="field full"><label>Airing times</label>
-            <style>{'.modal .field .time-row select { width: auto; flex: 1 1 70px; min-width: 0; }'}</style>
-            {times.map((row, index) => <div key={index} className="time-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <select aria-label="Booking kind" value={row.k} onChange={event => setTime(index, 'k', event.target.value)}><option value="at">At</option><option value="between">Between</option><option value="news">After news at</option></select>
+            <style>{'.modal .field .time-row select { width: auto; flex: 1 1 70px; min-width: 0; } .modal .field .time-row select.kind { flex-basis: 100%; }'}</style>
+            <label style={{ display: 'flex', gap: 8, marginBottom: 8 }}><input type="checkbox" style={{ width: 'auto' }} checked={weekly} onChange={event => {
+              const on = event.target.checked;
+              setWeekly(on);
+              setTimes(current => on ? current.map(row => ({ ...row, d: day })) : current.filter(row => row.d === day).map(row => ({ ...row, d: '' })).concat(current.some(row => row.d === day) ? [] : [blank('')]));
+            }} />Different times on different days</label>
+            {weekly && <div className="days" style={{ marginBottom: 8 }}>{weekdays.map(d => <button key={d} type="button" className={`day-chip ${day === d ? 'selected' : ''}`} onClick={() => setDay(d)}>{d.slice(0, 3)} ({times.filter(row => row.d === d && row.h).length})</button>)}</div>}
+            {times.map((row, index) => weekly && row.d !== day ? null : <div key={index} className="time-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <select className="kind" aria-label="Booking kind" value={row.k} onChange={event => setTime(index, 'k', event.target.value)}><option value="at">At</option><option value="between">Between</option><option value="news">After news at</option></select>
               <select aria-label="Hour" value={row.h} onChange={event => setTime(index, 'h', event.target.value)}><option value="">Hour</option>{Array.from({ length: 12 }, (_, i) => String(i + 1)).map(h => <option key={h}>{h}</option>)}</select>
               <select aria-label="Minute" value={row.m} onChange={event => setTime(index, 'm', event.target.value)}>{Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')).map(m => <option key={m}>{m}</option>)}</select>
               <select aria-label="AM or PM" value={row.p} onChange={event => setTime(index, 'p', event.target.value)}><option>AM</option><option>PM</option></select>
-              {row.k === 'between' && <>
+              {row.k === 'between' && <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
                 <span>and</span>
                 <select aria-label="End hour" value={row.h2} onChange={event => setTime(index, 'h2', event.target.value)}><option value="">Hour</option>{Array.from({ length: 12 }, (_, i) => String(i + 1)).map(h => <option key={h}>{h}</option>)}</select>
                 <select aria-label="End minute" value={row.m2} onChange={event => setTime(index, 'm2', event.target.value)}>{Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')).map(m => <option key={m}>{m}</option>)}</select>
                 <select aria-label="End AM or PM" value={row.p2} onChange={event => setTime(index, 'p2', event.target.value)}><option>AM</option><option>PM</option></select>
-              </>}
-              {times.length > 1 && <button type="button" className="quiet-btn" onClick={() => setTimes(current => current.filter((_, i) => i !== index))}>Remove</button>}
+              </div>}
+              {(weekly || times.length > 1) && <button type="button" className="quiet-btn" onClick={() => setTimes(current => current.filter((_, i) => i !== index))}>Remove</button>}
             </div>)}
-            <button type="button" className="quiet-btn" onClick={() => setTimes(current => [...current, { k: 'at', h: '', m: '00', p: 'AM', h2: '', m2: '00', p2: 'AM' }])}>+ Add another time</button>
-            {times.filter(row => row.h).map((row, index) => {
+            <button type="button" className="quiet-btn" onClick={() => setTimes(current => [...current, blank(weekly ? day : '')])}>{weekly ? `+ Add a time for ${day}` : '+ Add another time'}</button>
+            {weekly && <button type="button" className="quiet-btn" onClick={() => setTimes(current => weekdays.flatMap(d => current.filter(row => row.d === day).map(row => ({ ...row, d }))))}>Copy {day} to all days</button>}
+            {times.filter(row => row.h && (!weekly || row.d === day)).map((row, index) => {
               const slot = `${String(Number(row.h) % 12 + (row.p === 'PM' ? 12 : 0)).padStart(2, '0')}:${row.m}`;
-              const busyWith = findScheduleClashes({ type, client, title, paymentStatus: payment, startDate, endDate, timeSlots: [slot], daysOfWeek: type === 'Sponsored Program' ? days : [] }, entries, getLagosToday(), state.kind === 'create' ? undefined : existing?.id);
+              const busyWith = findScheduleClashes({ type, client, title, paymentStatus: payment, startDate, endDate, timeSlots: [slot], slotInfo: weekly ? { [slot]: { days: [day] } } : undefined, daysOfWeek: type === 'Sponsored Program' ? days : [] }, entries, getLagosToday(), state.kind === 'create' ? undefined : existing?.id);
               if (!busyWith.length) return null;
               const word = busyWith.every(item => item.type === 'Jingle') ? 'jingle' : 'booking';
               return <div key={`busy-${index}`} className="alert-note" role="status"><strong>{busyWith.length} {word}{busyWith.length === 1 ? '' : 's'} already at {to12h(slot)}:</strong> {busyWith.map(item => `${item.title} (${item.client})`).join(', ')}</div>;
             })}
           </div>
-          {type === 'Sponsored Program' && <div className="field full"><label>Days of week · leave unselected for every day</label><div className="days">{weekdays.map(day => <button key={day} type="button" className={`day-chip ${days.includes(day) ? 'selected' : ''}`} onClick={() => toggleDay(day)} aria-pressed={days.includes(day)} data-testid={`day-${day.toLowerCase()}`}>{day.slice(0, 3)}</button>)}</div></div>}
+          {type === 'Sponsored Program' && !weekly && <div className="field full"><label>Days of week · leave unselected for every day</label><div className="days">{weekdays.map(day => <button key={day} type="button" className={`day-chip ${days.includes(day) ? 'selected' : ''}`} onClick={() => toggleDay(day)} aria-pressed={days.includes(day)} data-testid={`day-${day.toLowerCase()}`}>{day.slice(0, 3)}</button>)}</div></div>}
           <div className="field full"><label htmlFor="entry-notes">Notes · optional</label><textarea id="entry-notes" value={notes} onChange={event => setNotes(event.target.value)} maxLength={500} placeholder="Production or scheduling notes" data-testid="input-notes" /></div>
         </div>
         {(validation || error) && <div className="form-error" role="alert">{validation || error}</div>}

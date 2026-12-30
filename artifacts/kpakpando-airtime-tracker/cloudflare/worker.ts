@@ -284,7 +284,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         today <= entry.endDate &&
         (entry.type !== "Sponsored Program" ||
           entry.daysOfWeek.length === 0 ||
-          entry.daysOfWeek.includes(weekday)),
+          entry.daysOfWeek.includes(weekday)) &&
+        entry.timeSlots.some((time) => (entry.slotInfo[time] as { days?: Weekday[] })?.days?.includes(weekday) ?? true),
     );
     return json(
       {

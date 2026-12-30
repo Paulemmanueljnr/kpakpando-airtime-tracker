@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bell, BellRing, Check, Clock3, Volume2, VolumeX } from 'lucide-react';
 import { FloatingAlertWindow } from '@/components/floating-alert-window';
 import { PhonePushAlerts } from '@/components/phone-push-alerts';
-import { to12h, slotLabel,
+import { to12h, airsOn, slotLabel,
   getEntryStatus,
   getLagosToday,
   getLagosWeekday,
@@ -290,7 +290,7 @@ export function OnAirAlarm({ entries }: { entries: AirtimeEntry[] }) {
             && entry.endDate >= today
             && (entry.type !== 'Sponsored Program' || entry.daysOfWeek.length === 0 || entry.daysOfWeek.includes(weekday));
         })
-        .flatMap(entry => entry.timeSlots.map(time => ({
+        .flatMap(entry => entry.timeSlots.filter(time => airsOn(entry, time, weekday)).map(time => ({
           key: makeSlotKey(entry.id, today, time),
           date: today,
           time,
@@ -548,7 +548,7 @@ export function OnAirAlarm({ entries }: { entries: AirtimeEntry[] }) {
         && entry.endDate >= date
         && (entry.type !== 'Sponsored Program' || entry.daysOfWeek.length === 0 || entry.daysOfWeek.includes(dateWeekday));
     })
-    .flatMap(entry => entry.timeSlots.map(time => ({
+    .flatMap(entry => entry.timeSlots.filter(time => airsOn(entry, time, dateWeekday)).map(time => ({
       date,
       timestamp: lagosSlotTimestamp(date, time),
       time,
