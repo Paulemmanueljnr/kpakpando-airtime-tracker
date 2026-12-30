@@ -197,7 +197,7 @@ async function checkAlerts(env: PushEnv): Promise<void> {
       let rows = cache.get(p.day);
       if (!rows) {
         const result = await env.DB.prepare(
-          "SELECT title, client, time_slots, days_of_week FROM airtime_entries WHERE start_date <= ? AND end_date >= ?",
+          "SELECT title, client, time_slots, days_of_week FROM airtime_entries WHERE start_date <= ? AND end_date >= ? AND paused_at IS NULL",
         )
           .bind(p.day, p.day)
           .all<SlotRow>();

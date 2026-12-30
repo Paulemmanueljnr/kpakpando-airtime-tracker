@@ -8,7 +8,7 @@ import {
   listEntries as apiListEntries,
   setBaseUrl,
   updateEntry as apiUpdateEntry,
-  type AirtimeEntry,
+  type AirtimeEntry as BaseEntry,
   type AirtimeEntryInput,
   type AirtimeType,
   type DashboardSummary,
@@ -16,8 +16,13 @@ import {
   type Weekday,
 } from "@workspace/api-client-react";
 
+export type AirtimeEntry = BaseEntry & {
+  pausedAt?: string | null;
+  pauseReason?: string | null;
+  history?: { event: string; at: string; reason?: string }[];
+};
+
 export type {
-  AirtimeEntry,
   AirtimeEntryInput,
   AirtimeType,
   DashboardSummary,
@@ -81,9 +86,11 @@ function dayDifference(later: string, earlier: string): number {
 }
 
 export function getEntryStatus(
-  entry: Pick<AirtimeEntry, "startDate" | "endDate">,
+  entry: Pick<AirtimeEntry, "startDate" | "endDate" | "pausedAt">,
   today = dateInLagos(),
 ): EntryStatus {
+  // A paused contract is frozen on the day it was paused.
+  if (entry.pausedAt) today = dateInLagos(new Date(entry.pausedAt));
   if (today < entry.startDate) return "not-started";
   const remaining = dayDifference(entry.endDate, today);
   if (remaining < 0) return "expired";
@@ -92,9 +99,10 @@ export function getEntryStatus(
 }
 
 export function getEntryCountdown(
-  entry: Pick<AirtimeEntry, "startDate" | "endDate">,
+  entry: Pick<AirtimeEntry, "startDate" | "endDate" | "pausedAt">,
   today = dateInLagos(),
 ): string {
+  if (entry.pausedAt) today = dateInLagos(new Date(entry.pausedAt));
   const status = getEntryStatus(entry, today);
   if (status === "not-started") {
     const days = dayDifference(entry.startDate, today);
@@ -226,7 +234,7 @@ function writeDemoEntries(entries: AirtimeEntry[]): AirtimeEntry[] {
 
 function getDemoSummary(entries: AirtimeEntry[]): DashboardSummary {
   const today = dateInLagos();
-  const visible = entries.filter((entry) => getEntryStatus(entry, today) !== "expired");
+  const visible = entries.filter((entry) => !entry.pausedAt && getEntryStatus(entry, today) !== "expired");
   return {
     active: visible.filter((entry) => getEntryStatus(entry, today) === "active").length,
     expiringSoon: visible.filter((entry) => getEntryStatus(entry, today) === "expiring-soon").length,
@@ -320,4 +328,13 @@ export function useDeleteEntry() {
 export function to12h(time: string): string {
   const [hour, minute] = time.split(":").map(Number);
   return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+export async function setPaused(id: string, action: "pause" | "resume", reason = ""): Promise<void> {
+  const result = await fetch(`${API_URL}/api/entries/${encodeURIComponent(id)}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+  if (!result.ok) throw new Error("The change could not be saved.");
 }

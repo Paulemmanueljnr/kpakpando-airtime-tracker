@@ -33,7 +33,7 @@ export function findScheduleClashes(
   const newTimes = new Set(input.timeSlots);
 
   return entries.filter(existing => {
-    if (existing.id === ignoredEntryId) return false;
+    if (existing.id === ignoredEntryId || existing.pausedAt) return false;
     const status = getEntryStatus(existing, today);
     if (status === 'expired') return false;
 

@@ -23,6 +23,15 @@ interface AirtimeEntry {
   daysOfWeek: Weekday[];
   notes: string | null;
   createdAt: string;
+  pausedAt: string | null;
+  pauseReason: string | null;
+  history: HistoryItem[];
+}
+
+interface HistoryItem {
+  event: "paused" | "resumed" | "renewed";
+  at: string;
+  reason?: string;
 }
 
 interface AirtimeEntryInput {
@@ -72,6 +81,9 @@ interface EntryRow {
   days_of_week: string;
   notes: string | null;
   created_at: string;
+  paused_at: string | null;
+  pause_reason: string | null;
+  history: string;
 }
 
 const WEEKDAYS: Weekday[] = [
@@ -140,6 +152,7 @@ function lagosWeekday(now = new Date()): Weekday {
 }
 
 function entryStatus(entry: AirtimeEntry, today: string): "not-started" | "active" | "expiring-soon" | "expired" {
+  if (entry.pausedAt) return "active";
   if (today < entry.startDate) return "not-started";
   if (entry.endDate < today) return "expired";
   const [endYear, endMonth, endDay] = entry.endDate.split("-").map(Number);
@@ -164,6 +177,9 @@ function toEntry(row: EntryRow): AirtimeEntry {
     daysOfWeek: JSON.parse(row.days_of_week) as Weekday[],
     notes: row.notes,
     createdAt: row.created_at,
+    pausedAt: row.paused_at,
+    pauseReason: row.pause_reason,
+    history: JSON.parse(row.history || "[]") as HistoryItem[],
   };
 }
 
@@ -253,7 +269,10 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     const today = lagosDate();
     const weekday = lagosWeekday();
     const entries = await allEntries(env.DB);
-    const visible = entries.filter((entry) => entryStatus(entry, today) !== "expired");
+    const visible = entries.filter((entry) => entryStatus(entry, today) !== "expired" && !entry.pausedAt);
+    const unpaid = entries.filter(
+      (entry) => entry.paymentStatus === "Unpaid" && (entry.pausedAt || entryStatus(entry, today) !== "expired"),
+    ).length;
     const airingToday = visible.filter(
       (entry) =>
         today >= entry.startDate &&
@@ -266,12 +285,52 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       {
         active: visible.filter((entry) => entryStatus(entry, today) === "active").length,
         expiringSoon: visible.filter((entry) => entryStatus(entry, today) === "expiring-soon").length,
-        unpaid: visible.filter((entry) => entry.paymentStatus === "Unpaid").length,
+        unpaid,
         airingToday: airingToday.length,
       },
       200,
       cors,
     );
+  }
+
+  const toggle = path.match(/^\/api\/entries\/([^/]+)\/(pause|resume)$/);
+  if (toggle && method === "POST") {
+    const id = decodeURIComponent(toggle[1]);
+    const row = await env.DB.prepare("SELECT * FROM airtime_entries WHERE id = ?").bind(id).first<EntryRow>();
+    if (!row) return error("Entry not found.", 404, cors);
+    const today = lagosDate();
+    const at = new Date().toISOString();
+    const history = toEntry(row).history;
+    let { start_date: start, end_date: end } = row;
+    let pausedAt: string | null = null;
+    let reason: string | null = null;
+    if (toggle[2] === "pause") {
+      if (row.paused_at || end < today) return error("This entry cannot be paused.", 409, cors);
+      const body = (await request.json().catch(() => ({}))) as { reason?: unknown };
+      reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 120) || null : null;
+      pausedAt = at;
+      history.push({ event: "paused", at, ...(reason ? { reason } : {}) });
+    } else {
+      if (!row.paused_at) return error("This entry is not paused.", 409, cors);
+      const pausedDay = lagosDate(new Date(row.paused_at));
+      const days = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+      const add = (date: string, n: number) => new Date(Date.parse(date) + n * 86_400_000).toISOString().slice(0, 10);
+      if (today > pausedDay) {
+        if (start <= pausedDay) {
+          end = add(today, days(pausedDay, end));
+        } else if (today > start) {
+          end = add(today, days(start, end));
+          start = today;
+        }
+      }
+      history.push({ event: "resumed", at });
+    }
+    await env.DB.prepare(
+      "UPDATE airtime_entries SET start_date = ?, end_date = ?, paused_at = ?, pause_reason = ?, history = ? WHERE id = ?",
+    )
+      .bind(start, end, pausedAt, reason, JSON.stringify(history), id)
+      .run();
+    return json({ ok: true }, 200, cors);
   }
 
   const match = path.match(/^\/api\/entries\/([^/]+)$/);
@@ -284,9 +343,9 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       return row ? json(toEntry(row), 200, cors) : error("Entry not found.", 404, cors);
     }
     if (method === "PUT") {
-      const current = await env.DB.prepare("SELECT id FROM airtime_entries WHERE id = ?")
+      const current = await env.DB.prepare("SELECT * FROM airtime_entries WHERE id = ?")
         .bind(id)
-        .first<{ id: string }>();
+        .first<EntryRow>();
       if (!current) return error("Entry not found.", 404, cors);
       let body: unknown;
       try {
@@ -296,10 +355,14 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       }
       const input = parseEntryInput(body);
       if (!input) return error("Entry fields are missing or invalid.", 400, cors);
+      const history = toEntry(current).history;
+      if (!current.paused_at && current.end_date < lagosDate() && input.endDate >= lagosDate()) {
+        history.push({ event: "renewed", at: new Date().toISOString() });
+      }
       await env.DB.prepare(
         `UPDATE airtime_entries
          SET type = ?, client = ?, title = ?, payment_status = ?, start_date = ?, end_date = ?,
-             time_slots = ?, days_of_week = ?, notes = ?
+             time_slots = ?, days_of_week = ?, notes = ?, history = ?
          WHERE id = ?`,
       )
         .bind(
@@ -312,6 +375,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           JSON.stringify(input.timeSlots),
           JSON.stringify(input.daysOfWeek),
           input.notes ?? null,
+          JSON.stringify(history),
           id,
         )
         .run();

@@ -282,7 +282,7 @@ export function OnAirAlarm({ entries }: { entries: AirtimeEntry[] }) {
       const weekday = getLagosWeekday(now);
       setNowMs(nowTimestamp);
 
-      const todaySlots = entriesRef.current
+      const todaySlots = entriesRef.current.filter(entry => !entry.pausedAt)
         .filter(entry => {
           const status = getEntryStatus(entry, today);
           return (status === 'active' || status === 'expiring-soon')
@@ -542,7 +542,7 @@ export function OnAirAlarm({ entries }: { entries: AirtimeEntry[] }) {
   const nextSlot = Array.from({ length: 8 }, (_, dayOffset) => {
     const date = addLagosDays(today, dayOffset);
     const dateWeekday = getLagosWeekday(new Date(lagosSlotTimestamp(date, '12:00')));
-    return entries
+    return entries.filter(entry => !entry.pausedAt)
     .filter(entry => {
       return entry.startDate <= date
         && entry.endDate >= date

@@ -8,7 +8,7 @@ import { OnAirAlarm } from '@/components/on-air-alarm';
 import { useOnlineStatus } from '@/hooks/use-online-status';
 import { findScheduleClashes } from '@/lib/entry-schedule';
 import stationLogo from '@assets/kpakpando_logo_original_1791056328993.png';
-import { to12h,
+import { to12h, setPaused,
   useCreateEntry,
   useDeleteEntry,
   useGetDashboardSummary,
@@ -172,7 +172,7 @@ function Dashboard({ expired = false }: { expired?: boolean }) {
   const activeEntries = useMemo(() => entries.filter(entry => getEntryStatus(entry, today) !== 'expired'), [entries, today]);
   const expiredEntries = useMemo(() => entries.filter(entry => getEntryStatus(entry, today) === 'expired').sort((a, b) => b.endDate.localeCompare(a.endDate)), [entries, today]);
   const onAirSlots = useMemo(() => activeEntries
-    .filter(entry => entry.startDate <= today && entry.endDate >= today)
+    .filter(entry => !entry.pausedAt && entry.startDate <= today && entry.endDate >= today)
     .filter(entry => entry.type !== 'Sponsored Program' || entry.daysOfWeek.length === 0 || entry.daysOfWeek.includes(todayWeekday))
     .flatMap(entry => entry.timeSlots.map(time => ({ entry, time })))
     .sort((a, b) => a.time.localeCompare(b.time)), [activeEntries, today, todayWeekday]);
@@ -195,6 +195,18 @@ function Dashboard({ expired = false }: { expired?: boolean }) {
   }), [sorted, search, paymentFilter, typeFilter, tab, expired, onAirSlots]);
 
   const closeModal = () => setModal(null);
+  const togglePause = async (entry: AirtimeEntry) => {
+    const resume = Boolean(entry.pausedAt);
+    const answer = resume ? (window.confirm(`Resume ${entry.title}?`) ? '' : null) : window.prompt('Reason for pausing (optional), e.g. not paid, client request', '');
+    if (answer === null) return;
+    try {
+      await setPaused(entry.id, resume ? 'resume' : 'pause', answer);
+      setToast(resume ? 'Advert resumed.' : 'Advert paused.');
+      await refreshSchedule();
+    } catch {
+      setToast('Could not save. Check your connection and try again.');
+    }
+  };
   const actionError = createEntry.error || updateEntry.error || deleteEntry.error;
   const persistEntry = async (data: AirtimeEntryInput) => {
     if (!modal || modal.kind === 'delete') return;
@@ -241,7 +253,7 @@ function Dashboard({ expired = false }: { expired?: boolean }) {
   const summary = summaryQuery.data;
   const tabs: ViewTab[] = ['All', 'Jingles', 'Sponsored Programs', 'On Air Today'];
   const title = expired ? 'Expired entries' : 'Airtime overview';
-  const expiringEntries = entries.filter(entry => getEntryStatus(entry, today) === 'expiring-soon');
+  const expiringEntries = entries.filter(entry => getEntryStatus(entry, today) === 'expiring-soon' && !entry.pausedAt);
   const whatsappMessage = expiringEntries.length
     ? `Kpakpando airtime contracts expiring within 7 days:\n${expiringEntries.map(entry => `• ${entry.client} — ${entry.title}; ends ${formatDate(entry.endDate)}; ${entry.timeSlots.map(to12h).join(', ')} WAT`).join('\n')}`
     : 'No Kpakpando airtime contracts are expiring within the next 7 days.';
@@ -303,7 +315,7 @@ function Dashboard({ expired = false }: { expired?: boolean }) {
       {entriesQuery.isLoading ? <><div className="skeleton" /><div className="skeleton" /><div className="skeleton" /></> :
         entriesQuery.isError ? <div className="state-panel"><div className="empty-symbol"><Radio size={18} /></div><h3>Desk connection interrupted</h3><p>We couldn’t load the airtime log. Your entries are still safe.</p><button className="quiet-btn" onClick={retry} data-testid="button-retry">Try again</button></div> :
           filtered.length === 0 ? <div className="empty-state"><div className="empty-symbol">{expired ? <Archive size={18} /> : search || paymentFilter !== 'All payments' ? <Search size={18} /> : <Mic2 size={18} />}</div><h3>{expired ? 'No expired entries' : search || paymentFilter !== 'All payments' ? 'No matching airtime' : tab === 'On Air Today' ? 'Nothing on today’s log' : 'The airtime desk is clear'}</h3><p>{expired ? 'Entries appear here after their end date passes.' : search || paymentFilter !== 'All payments' ? 'Try another search or clear the payment filter.' : tab === 'On Air Today' ? 'No active entries are scheduled to air today.' : 'Add the first jingle or sponsored program to begin the log.'}</p>{!expired && !search && <button className="primary-btn" onClick={() => setModal({ kind: 'create' })} disabled={!online} data-testid="button-add-first-entry"><Plus size={15} /> Add entry</button>}</div> :
-            filtered.map(entry => <EntryRow key={entry.id} entry={entry} expired={expired} online={online} onEdit={() => setModal({ kind: 'edit', entry })} onRenew={() => setModal({ kind: 'renew', entry })} onDelete={() => setModal({ kind: 'delete', entry })} />)}
+            filtered.map(entry => <EntryRow key={entry.id} entry={entry} expired={expired} online={online} onPause={() => void togglePause(entry)} onEdit={() => setModal({ kind: 'edit', entry })} onRenew={() => setModal({ kind: 'renew', entry })} onDelete={() => setModal({ kind: 'delete', entry })} />)}
     </div>
     {actionError && !modal && <div className="alert-note" role="alert">A change could not be saved. Check the connection and try again.</div>}
     {modal && modal.kind !== 'delete' && <EntryModal state={modal} busy={createEntry.isPending || updateEntry.isPending} online={online} error={actionError instanceof Error ? actionError.message : ''} onClose={closeModal} onSubmit={handleSubmit} />}
@@ -322,16 +334,16 @@ function formatDate(date: string) {
     .format(new Date(`${date}T12:00:00.000Z`));
 }
 
-function EntryRow({ entry, expired, online, onEdit, onRenew, onDelete }: { entry: AirtimeEntry; expired: boolean; online: boolean; onEdit: () => void; onRenew: () => void; onDelete: () => void }) {
+function EntryRow({ entry, expired, online, onPause, onEdit, onRenew, onDelete }: { entry: AirtimeEntry; expired: boolean; online: boolean; onPause: () => void; onEdit: () => void; onRenew: () => void; onDelete: () => void }) {
   const status = getEntryStatus(entry, getLagosToday());
-  const statusText = status === 'expiring-soon' ? 'Expiring soon' : status === 'not-started' ? 'Not started' : status === 'expired' ? 'Expired' : 'Active';
+  const statusText = entry.pausedAt ? 'Paused' : status === 'expiring-soon' ? 'Expiring soon' : status === 'not-started' ? 'Not started' : status === 'expired' ? 'Expired' : 'Active';
   return <article className={`entry-row ${expired ? 'expired-entry' : ''}`} data-testid={`entry-${entry.id}`}>
-    <div className="entry-main"><div className={`type-mark ${entry.type === 'Sponsored Program' ? 'program' : ''}`}>{entry.type === 'Jingle' ? <FileAudio /> : <Mic2 />}</div><div style={{ minWidth: 0 }}><div className="entry-title">{entry.title}</div><div className="entry-client">{entry.client} <span style={{ padding: '0 4px' }}>·</span> {entry.type}</div></div></div>
+    <div className="entry-main"><div className={`type-mark ${entry.type === 'Sponsored Program' ? 'program' : ''}`}>{entry.type === 'Jingle' ? <FileAudio /> : <Mic2 />}</div><div style={{ minWidth: 0 }}><div className="entry-title">{entry.title}{entry.pausedAt && <span style={{ marginLeft: 8, padding: '1px 8px', borderRadius: 99, background: '#8884', fontSize: 11 }}>Paused{entry.pauseReason ? ` · ${entry.pauseReason}` : ''}</span>}</div><details style={{ fontSize: 11 }}><summary>History</summary>{[{ event: 'created', at: entry.createdAt, reason: '' }, ...(entry.history ?? [])].map((item, i) => <div key={i}>{item.event} · {formatDate(getLagosToday(new Date(item.at)))}{item.reason ? ` · ${item.reason}` : ''}</div>)}</details><div className="entry-client">{entry.client} <span style={{ padding: '0 4px' }}>·</span> {entry.type}</div></div></div>
     <div className="status-cell"><div className="cell-label">Contract</div><div className="status-line"><span className="status-dot" style={{ '--status-color': status === 'expiring-soon' ? '#b48428' : status === 'expired' ? '#a94439' : status === 'not-started' ? '#607883' : '#38816c' } as React.CSSProperties} /><span className={`badge ${status === 'expiring-soon' ? 'expiring-state' : status === 'not-started' ? 'start-state' : status === 'expired' ? 'expired-state' : 'active-state'}`}>{statusText}</span></div></div>
     <div className="expiry-cell"><div className="cell-label">{expired ? 'Ended' : 'Countdown'}</div><div className="cell-value">{expired ? getEntryCountdown(entry) : getEntryCountdown(entry)}</div></div>
     <div className="schedule-cell"><div className="cell-label">Airing · dates</div><div className="cell-value schedule-info"><div className="schedule-primary">{entry.timeSlots.map(to12h).join(' · ') || 'No time set'}</div><div className="schedule-secondary">{formatDate(entry.startDate)} – {formatDate(entry.endDate)}</div>{entry.type === 'Sponsored Program' && <div className="schedule-secondary">{entry.daysOfWeek.length ? entry.daysOfWeek.map(day => day.slice(0, 3)).join(' · ') : 'Every day'}</div>}</div></div>
     <div className="payment-cell"><div className="cell-label">Payment</div><span className={`badge ${entry.paymentStatus === 'Paid' ? 'paid' : 'unpaid'}`}>{entry.paymentStatus === 'Paid' ? <Check size={11} /> : <CreditCard size={11} />}{entry.paymentStatus}</span></div>
-     <div className="entry-actions">{expired ? <><button className="icon-btn" title={online ? 'Renew entry' : 'Reconnect to renew'} aria-label={`Renew ${entry.title}`} onClick={onRenew} disabled={!online} data-testid={`button-renew-${entry.id}`}><RotateCw /></button><button className="icon-btn" title={online ? 'Permanently delete' : 'Reconnect to delete'} aria-label={`Permanently delete ${entry.title}`} onClick={onDelete} disabled={!online} data-testid={`button-delete-${entry.id}`}><Trash2 /></button></> : <><button className="icon-btn" title={online ? 'Edit entry' : 'Reconnect to edit'} aria-label={`Edit ${entry.title}`} onClick={onEdit} disabled={!online} data-testid={`button-edit-${entry.id}`}><Pencil /></button><button className="icon-btn" title={online ? 'Renew entry' : 'Reconnect to renew'} aria-label={`Renew ${entry.title}`} onClick={onRenew} disabled={!online} data-testid={`button-renew-${entry.id}`}><RotateCw /></button><button className="icon-btn" title={online ? 'Remove entry' : 'Reconnect to delete'} aria-label={`Remove ${entry.title}`} onClick={onDelete} disabled={!online} data-testid={`button-remove-${entry.id}`}><Trash2 /></button></>}</div>
+     <div className="entry-actions">{expired ? <><button className="icon-btn" title={online ? 'Renew entry' : 'Reconnect to renew'} aria-label={`Renew ${entry.title}`} onClick={onRenew} disabled={!online} data-testid={`button-renew-${entry.id}`}><RotateCw /></button><button className="icon-btn" title={online ? 'Permanently delete' : 'Reconnect to delete'} aria-label={`Permanently delete ${entry.title}`} onClick={onDelete} disabled={!online} data-testid={`button-delete-${entry.id}`}><Trash2 /></button></> : <><button type="button" className="quiet-btn" onClick={onPause} disabled={!online || isDemoMode}>{entry.pausedAt ? 'Resume' : 'Pause'}</button><button className="icon-btn" title={online ? 'Edit entry' : 'Reconnect to edit'} aria-label={`Edit ${entry.title}`} onClick={onEdit} disabled={!online} data-testid={`button-edit-${entry.id}`}><Pencil /></button><button className="icon-btn" title={online ? 'Renew entry' : 'Reconnect to renew'} aria-label={`Renew ${entry.title}`} onClick={onRenew} disabled={!online} data-testid={`button-renew-${entry.id}`}><RotateCw /></button><button className="icon-btn" title={online ? 'Remove entry' : 'Reconnect to delete'} aria-label={`Remove ${entry.title}`} onClick={onDelete} disabled={!online} data-testid={`button-remove-${entry.id}`}><Trash2 /></button></>}</div>
   </article>;
 }
 

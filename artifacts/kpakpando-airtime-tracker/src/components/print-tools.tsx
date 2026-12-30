@@ -47,7 +47,7 @@ export function PrintTools({ entries, todaySlots, today }: { entries: AirtimeEnt
         entry.client,
         entry.title,
         entry.paymentStatus,
-        getEntryStatus(entry, today),
+        entry.pausedAt ? 'paused' : getEntryStatus(entry, today),
         entry.startDate,
         entry.endDate,
         entry.timeSlots.map(to12h).join(' | '),
@@ -98,7 +98,7 @@ function PrintSheet({ kind, entries, todaySlots, today }: { kind: PrintKind; ent
     })
     .sort((a, b) => a.endDate.localeCompare(b.endDate) || a.timeSlots[0]?.localeCompare(b.timeSlots[0] ?? '') || 0);
   const expiringEntries = entries
-    .filter(entry => getEntryStatus(entry, today) === 'expiring-soon')
+    .filter(entry => getEntryStatus(entry, today) === 'expiring-soon' && !entry.pausedAt)
     .sort((a, b) => a.endDate.localeCompare(b.endDate));
   const logRows = [...todaySlots].sort((a, b) => a.time.localeCompare(b.time));
   const title = kind === 'today' ? 'Today’s log sheet' : kind === 'active' ? 'Active entries' : 'Expiring this week';
@@ -125,7 +125,7 @@ function PrintSheet({ kind, entries, todaySlots, today }: { kind: PrintKind; ent
       <thead><tr><th>Client</th><th>Title</th><th>Type</th><th>Payment</th><th>Contract dates</th><th>Times · WAT</th>{kind === 'expiring' && <th>Days left</th>}</tr></thead>
       <tbody>{(kind === 'active' ? activeEntries : expiringEntries).length
         ? (kind === 'active' ? activeEntries : expiringEntries).map(entry => <tr key={entry.id}>
-          <td>{entry.client}</td><td>{entry.title}</td><td>{entry.type}</td><td>{entry.paymentStatus}</td><td>{entry.startDate} – {entry.endDate}</td><td>{entry.timeSlots.map(to12h).join(', ')}</td>{kind === 'expiring' && <td>{getEntryStatus(entry, today) === 'expiring-soon' ? (entry.endDate === today ? 'Ends today' : `${Math.ceil((Date.parse(`${entry.endDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)} days`) : ''}</td>}
+          <td>{entry.client}</td><td>{entry.title}{entry.pausedAt ? ' (Paused)' : ''}</td><td>{entry.type}</td><td>{entry.paymentStatus}</td><td>{entry.startDate} – {entry.endDate}</td><td>{entry.timeSlots.map(to12h).join(', ')}</td>{kind === 'expiring' && <td>{getEntryStatus(entry, today) === 'expiring-soon' ? (entry.endDate === today ? 'Ends today' : `${Math.ceil((Date.parse(`${entry.endDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)} days`) : ''}</td>}
         </tr>)
         : <tr><td colSpan={kind === 'expiring' ? 7 : 6}>No entries in this list.</td></tr>}</tbody>
     </table>}
