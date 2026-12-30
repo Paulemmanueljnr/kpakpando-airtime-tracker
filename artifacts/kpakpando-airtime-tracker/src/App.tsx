@@ -404,7 +404,8 @@ function EntryModal({ entries, state, busy, online, error, onClose, onSubmit }: 
           <div className="field"><label htmlFor="entry-start">Start date</label><input id="entry-start" type="date" value={startDate} onChange={event => setStartDate(event.target.value)} data-testid="input-start-date" /></div>
           <div className="field"><label htmlFor="entry-end">End date</label><input id="entry-end" type="date" value={endDate} onChange={event => setEndDate(event.target.value)} data-testid="input-end-date" /></div>
           <div className="field full"><label>Airing times</label>
-            {times.map((row, index) => <div key={index} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <style>{'.modal .field .time-row select { width: auto; flex: 1 1 70px; min-width: 0; }'}</style>
+            {times.map((row, index) => <div key={index} className="time-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <select aria-label="Booking kind" value={row.k} onChange={event => setTime(index, 'k', event.target.value)}><option value="at">At</option><option value="between">Between</option><option value="news">After news at</option></select>
               <select aria-label="Hour" value={row.h} onChange={event => setTime(index, 'h', event.target.value)}><option value="">Hour</option>{Array.from({ length: 12 }, (_, i) => String(i + 1)).map(h => <option key={h}>{h}</option>)}</select>
               <select aria-label="Minute" value={row.m} onChange={event => setTime(index, 'm', event.target.value)}>{Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')).map(m => <option key={m}>{m}</option>)}</select>
