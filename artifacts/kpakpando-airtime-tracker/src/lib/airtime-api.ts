@@ -18,6 +18,7 @@ import {
 
 export type AirtimeEntry = BaseEntry & {
   slotInfo?: Record<string, { until?: string; news?: boolean; days?: Weekday[] }>;
+  aired?: string[];
   pausedAt?: string | null;
   pauseReason?: string | null;
   history?: { event: string; at: string; reason?: string }[];
@@ -358,8 +359,30 @@ export function planText(entry: Pick<AirtimeEntry, "slotInfo" | "timeSlots">, jo
     return entry.timeSlots.map(time => slotLabel(entry, time)).join(join);
   }
   const week: Weekday[] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-  return week.flatMap(day => {
-    const times = entry.timeSlots.filter(time => airsOn(entry, time, day));
-    return times.length ? [`${day.slice(0, 3)}: ${times.map(time => slotLabel(entry, time)).join(", ")}`] : [];
+  // days with the same times share one line
+  const groups = new Map<string, number[]>();
+  week.forEach((day, index) => {
+    const text = entry.timeSlots.filter(time => airsOn(entry, time, day)).map(time => slotLabel(entry, time)).join(", ");
+    if (text) groups.set(text, [...(groups.get(text) ?? []), index]);
+  });
+  const short = (index: number) => week[index].slice(0, 3);
+  return [...groups].map(([text, found]) => {
+    const runs: number[][] = [];
+    for (const i of found) {
+      const run = runs[runs.length - 1];
+      if (run && run[run.length - 1] === i - 1) run.push(i);
+      else runs.push([i]);
+    }
+    const label = found.length === 7 ? "Daily" : runs.map(run => run.length > 2 ? `${short(run[0])}–${short(run[run.length - 1])}` : run.map(short).join(", ")).join(", ");
+    return `${label}: ${text}`;
   }).join(join);
+}
+
+export async function setAired(id: string, time: string, aired: boolean): Promise<void> {
+  const result = await fetch(`${API_URL}/api/entries/${encodeURIComponent(id)}/aired`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ time, aired }),
+  });
+  if (!result.ok) throw new Error("The change could not be saved.");
 }

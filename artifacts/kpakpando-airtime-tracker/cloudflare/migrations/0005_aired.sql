@@ -1,0 +1,1 @@
+ALTER TABLE airtime_entries ADD COLUMN aired TEXT NOT NULL DEFAULT '[]';

@@ -8,7 +8,7 @@ import { OnAirAlarm } from '@/components/on-air-alarm';
 import { useOnlineStatus } from '@/hooks/use-online-status';
 import { findScheduleClashes } from '@/lib/entry-schedule';
 import stationLogo from '@assets/kpakpando_logo_original_1791056328993.png';
-import { to12h, slotLabel, airsOn, planText, setPaused,
+import { to12h, slotLabel, airsOn, planText, setPaused, setAired,
   useCreateEntry,
   useDeleteEntry,
   useGetDashboardSummary,
@@ -195,6 +195,14 @@ function Dashboard({ expired = false }: { expired?: boolean }) {
   }), [sorted, search, paymentFilter, typeFilter, tab, expired, onAirSlots]);
 
   const closeModal = () => setModal(null);
+  const toggleAired = async (id: string, time: string, aired: boolean) => {
+    try {
+      await setAired(id, time, aired);
+      await refreshSchedule();
+    } catch {
+      setToast('Could not save. Check your connection and try again.');
+    }
+  };
   const togglePause = async (entry: AirtimeEntry) => {
     const resume = Boolean(entry.pausedAt);
     const answer = resume ? (window.confirm(`Resume ${entry.title}?`) ? '' : null) : window.prompt('Reason for pausing (optional), e.g. not paid, client request', '');
@@ -290,7 +298,8 @@ function Dashboard({ expired = false }: { expired?: boolean }) {
         return <div className={`airing-row ${isNext ? 'next' : ''}`} key={`${slot.entry.id}-${slot.time}`}>
           <div className="airing-time">{slotLabel(slot.entry, slot.time)}</div>
           <div><div className="entry-title">{slot.entry.title}</div><div className="entry-client">{slot.entry.client} · {slot.entry.type}</div></div>
-          {isNext ? <span className="next-tag">Next up</span> : <span className="airing-sub">{slot.time < currentTime ? 'Aired' : 'Scheduled'}</span>}
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{isNext ? <span className="next-tag">Next up</span> : <span className="airing-sub">{slot.time > currentTime ? 'Scheduled' : slot.entry.aired?.includes(`${today} ${slot.time}`) ? '' : 'Due'}</span>}
+          {slot.time <= currentTime && <button type="button" className="quiet-btn" disabled={!online || isDemoMode} onClick={() => void toggleAired(slot.entry.id, slot.time, !slot.entry.aired?.includes(`${today} ${slot.time}`))}>{slot.entry.aired?.includes(`${today} ${slot.time}`) ? '✓ Aired' : 'Mark aired'}</button>}</span>
         </div>;
       })}
     </section>}
@@ -338,7 +347,7 @@ function EntryRow({ entry, expired, online, onPause, onEdit, onRenew, onDelete }
   const status = getEntryStatus(entry, getLagosToday());
   const statusText = entry.pausedAt ? 'Paused' : status === 'expiring-soon' ? 'Expiring soon' : status === 'not-started' ? 'Not started' : status === 'expired' ? 'Expired' : 'Active';
   return <article className={`entry-row ${expired ? 'expired-entry' : ''}`} data-testid={`entry-${entry.id}`}>
-    <div className="entry-main"><div className={`type-mark ${entry.type === 'Sponsored Program' ? 'program' : ''}`}>{entry.type === 'Jingle' ? <FileAudio /> : <Mic2 />}</div><div style={{ minWidth: 0 }}><div className="entry-title">{entry.title}{entry.pausedAt && <span style={{ marginLeft: 8, padding: '1px 8px', borderRadius: 99, background: '#8884', fontSize: 11 }}>Paused{entry.pauseReason ? ` · ${entry.pauseReason}` : ''}</span>}</div><details style={{ fontSize: 11 }}><summary>History</summary>{[{ event: 'created', at: entry.createdAt, reason: '' }, ...(entry.history ?? [])].map((item, i) => <div key={i}>{item.event} · {formatDate(getLagosToday(new Date(item.at)))}{item.reason ? ` · ${item.reason}` : ''}</div>)}</details><div className="entry-client">{entry.client} <span style={{ padding: '0 4px' }}>·</span> {entry.type}</div></div></div>
+    <div className="entry-main"><div className={`type-mark ${entry.type === 'Sponsored Program' ? 'program' : ''}`}>{entry.type === 'Jingle' ? <FileAudio /> : <Mic2 />}</div><div style={{ minWidth: 0 }}><div className="entry-title">{entry.title}{entry.pausedAt && <span style={{ marginLeft: 8, padding: '1px 8px', borderRadius: 99, background: '#8884', fontSize: 11 }}>Paused{entry.pauseReason ? ` · ${entry.pauseReason}` : ''}</span>}</div><details style={{ fontSize: 11 }}><summary>History</summary>{[{ event: 'created', at: entry.createdAt, reason: '' }, ...(entry.history ?? [])].map((item, i) => <div key={i}>{item.event} · {formatDate(getLagosToday(new Date(item.at)))}{item.reason ? ` · ${item.reason}` : ''}</div>)}{(entry.aired ?? []).slice(-20).reverse().map(stamp => <div key={stamp}>aired · {formatDate(stamp.slice(0, 10))} · {to12h(stamp.slice(11))}</div>)}</details><div className="entry-client">{entry.client} <span style={{ padding: '0 4px' }}>·</span> {entry.type}</div></div></div>
     <div className="status-cell"><div className="cell-label">Contract</div><div className="status-line"><span className="status-dot" style={{ '--status-color': entry.pausedAt ? '#888888' : status === 'expiring-soon' ? '#b48428' : status === 'expired' ? '#a94439' : status === 'not-started' ? '#607883' : '#38816c' } as React.CSSProperties} /><span style={entry.pausedAt ? { background: '#8883', color: 'inherit' } : undefined} className={`badge ${status === 'expiring-soon' ? 'expiring-state' : status === 'not-started' ? 'start-state' : status === 'expired' ? 'expired-state' : 'active-state'}`}>{statusText}</span></div></div>
     <div className="expiry-cell"><div className="cell-label">{expired ? 'Ended' : 'Countdown'}</div><div className="cell-value">{expired ? getEntryCountdown(entry) : getEntryCountdown(entry)}</div></div>
     <div className="schedule-cell"><div className="cell-label">Airing · dates</div><div className="cell-value schedule-info"><div className="schedule-primary">{planText(entry) || 'No time set'}</div><div className="schedule-secondary">{formatDate(entry.startDate)} – {formatDate(entry.endDate)}</div>{entry.type === 'Sponsored Program' && <div className="schedule-secondary">{entry.daysOfWeek.length ? entry.daysOfWeek.map(day => day.slice(0, 3)).join(' · ') : 'Every day'}</div>}</div></div>

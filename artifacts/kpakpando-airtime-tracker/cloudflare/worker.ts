@@ -25,6 +25,7 @@ interface AirtimeEntry {
   createdAt: string;
   pausedAt: string | null;
   pauseReason: string | null;
+  aired: string[];
   history: HistoryItem[];
   slotInfo: Record<string, { until?: string; news?: boolean }>;
 }
@@ -87,6 +88,7 @@ interface EntryRow {
   pause_reason: string | null;
   history: string;
   slot_info: string;
+  aired: string;
 }
 
 const WEEKDAYS: Weekday[] = [
@@ -184,6 +186,7 @@ function toEntry(row: EntryRow): AirtimeEntry {
     pauseReason: row.pause_reason,
     history: JSON.parse(row.history || "[]") as HistoryItem[],
     slotInfo: JSON.parse(row.slot_info || "{}"),
+    aired: JSON.parse(row.aired || "[]") as string[],
   };
 }
 
@@ -336,6 +339,20 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     )
       .bind(start, end, pausedAt, reason, JSON.stringify(history), id)
       .run();
+    return json({ ok: true }, 200, cors);
+  }
+
+  const tick = path.match(/^\/api\/entries\/([^/]+)\/aired$/);
+  if (tick && method === "POST") {
+    const id = decodeURIComponent(tick[1]);
+    const body = (await request.json().catch(() => ({}))) as { time?: unknown; aired?: unknown };
+    if (typeof body.time !== "string" || !/^\d{2}:\d{2}$/.test(body.time)) return error("Invalid time.", 400, cors);
+    const stamp = `${lagosDate()} ${body.time}`;
+    // one statement, so two people ticking together cannot overwrite each other
+    const sql = body.aired === false
+      ? "UPDATE airtime_entries SET aired = (SELECT json_group_array(value) FROM json_each(aired) WHERE value <> ?1) WHERE id = ?2"
+      : "UPDATE airtime_entries SET aired = json_insert(aired, '$[#]', ?1) WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(aired) WHERE value = ?1)";
+    await env.DB.prepare(sql).bind(stamp, id).run();
     return json({ ok: true }, 200, cors);
   }
 
