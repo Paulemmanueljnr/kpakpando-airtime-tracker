@@ -418,7 +418,7 @@ function EntryModal({ entries, state, busy, online, error, onClose, onSubmit }: 
           <div className="field"><label htmlFor="entry-end">End date</label><input id="entry-end" type="date" value={endDate} onChange={event => setEndDate(event.target.value)} data-testid="input-end-date" /></div>
           <div className="field full"><label>Airing times</label>
             <style>{'.modal .field .time-row select { width: auto; flex: 1 1 70px; min-width: 0; } .modal .field .time-row select.kind { flex-basis: 100%; }'}</style>
-            <label style={{ display: 'flex', gap: 8, marginBottom: 8 }}><input type="checkbox" style={{ width: 'auto' }} checked={weekly} onChange={event => {
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}><input type="checkbox" style={{ width: 16, height: 16, minHeight: 0, padding: 0, margin: 0, boxShadow: 'none' }} checked={weekly} onChange={event => {
               const on = event.target.checked;
               setWeekly(on);
               setTimes(current => on ? current.map(row => ({ ...row, d: day })) : current.filter(row => row.d === day).map(row => ({ ...row, d: '' })).concat(current.some(row => row.d === day) ? [] : [blank('')]));
