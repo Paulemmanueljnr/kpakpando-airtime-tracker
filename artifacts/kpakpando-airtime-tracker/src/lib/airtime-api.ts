@@ -315,3 +315,9 @@ export function useDeleteEntry() {
     onSuccess: () => invalidateDashboard(queryClient),
   });
 }
+
+/** Display only: stored times stay 24-hour HH:mm. */
+export function to12h(time: string): string {
+  const [hour, minute] = time.split(":").map(Number);
+  return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+}

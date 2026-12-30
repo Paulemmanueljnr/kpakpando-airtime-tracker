@@ -164,18 +164,24 @@ async function sendPushes(env: PushEnv, jwk: VapidJwk): Promise<void> {
         method: "POST",
         headers: { Authorization: authorization, TTL: "300", Urgency: "high" },
       });
+      const detail = result.ok ? "" : (await result.text()).slice(0, 200);
+      console.log("push sent", new URL(endpoint).hostname, result.status, detail);
       if (result.status === 404 || result.status === 410) {
         await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(endpoint).run();
       }
-    } catch {
+    } catch (err) {
       // one failing phone must not stop the others
+      console.error("push failed", String(err));
     }
   }
 }
 
 async function checkAlerts(env: PushEnv): Promise<void> {
   const jwk = readVapid(env);
-  if (!jwk) return;
+  if (!jwk) {
+    console.error("push: VAPID_PRIVATE_JWK is missing or unreadable");
+    return;
+  }
   const now = Date.now();
   const batch = new Date(now).toISOString().slice(0, 16);
   const groups: { kind: "pre" | "now"; offsets: number[] }[] = [
@@ -204,7 +210,9 @@ async function checkAlerts(env: PushEnv): Promise<void> {
       });
       if (due.length === 0) continue;
 
-      const title = group.kind === "now" ? `TIME NOW - ${p.time}` : `Coming up in 5 min - ${p.time}`;
+      const [h, m] = p.time.split(":").map(Number);
+      const shown = `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+      const title = group.kind === "now" ? `TIME NOW - ${shown}` : `Coming up in 5 min - ${shown}`;
       const body = due.map((row) => `${row.title} (${row.client})`).join("\n");
       const insert = await env.DB.prepare(
         "INSERT OR IGNORE INTO push_alerts (slot_key, kind, title, body, batch, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -224,8 +232,9 @@ export async function runScheduled(env: PushEnv): Promise<void> {
       const cutoff = new Date(Date.now() - 2 * 86_400_000).toISOString();
       await env.DB.prepare("DELETE FROM push_alerts WHERE created_at < ?").bind(cutoff).run();
     }
-  } catch {
+  } catch (err) {
     // never let a failed run break the Worker
+    console.error("scheduled run failed", String(err));
   }
 }
 

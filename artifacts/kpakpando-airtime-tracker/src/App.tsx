@@ -8,7 +8,7 @@ import { OnAirAlarm } from '@/components/on-air-alarm';
 import { useOnlineStatus } from '@/hooks/use-online-status';
 import { findScheduleClashes } from '@/lib/entry-schedule';
 import stationLogo from '@assets/kpakpando_logo_original_1791056328993.png';
-import {
+import { to12h,
   useCreateEntry,
   useDeleteEntry,
   useGetDashboardSummary,
@@ -79,14 +79,14 @@ function Shell({ children }: { children: ReactNode }) {
       <Link href="/expired" className={`side-link ${location === '/expired' ? 'active' : ''}`}><Archive /> <span>Expired entries</span></Link>
       <div className="sidebar-bottom">
         <div className="side-label">Shift status</div>
-        <div className="shift-card"><div className="shift-top"><span className="live-dot" /> CONTROL ROOM READY</div><div className="shift-time">{getLagosTime(clock)} WAT · LAGOS</div></div>
+        <div className="shift-card"><div className="shift-top"><span className="live-dot" /> CONTROL ROOM READY</div><div className="shift-time">{to12h(getLagosTime(clock))} WAT · LAGOS</div></div>
       </div>
     </div>
     <main className="main">
       <header className="topbar">
         <button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation" data-testid="button-menu"><Menu size={17} /></button>
         <div className="crumb"><BrandMark /><span>Operations <span style={{ padding: '0 7px', color: '#abb2aa' }}>/</span> <strong style={{ color: 'hsl(var(--foreground))' }}>{location === '/expired' ? 'Expired entries' : 'Airtime overview'}</strong></span></div>
-        <div className="topbar-right"><span className="timezone"><Clock3 size={14} /> {getLagosTime(clock)} WAT</span>{isDemoMode && <span className="demo-pill">BROWSER DEMO</span>}</div>
+        <div className="topbar-right"><span className="timezone"><Clock3 size={14} /> {to12h(getLagosTime(clock))} WAT</span>{isDemoMode && <span className="demo-pill">BROWSER DEMO</span>}</div>
       </header>
       {children}
     </main>
@@ -243,7 +243,7 @@ function Dashboard({ expired = false }: { expired?: boolean }) {
   const title = expired ? 'Expired entries' : 'Airtime overview';
   const expiringEntries = entries.filter(entry => getEntryStatus(entry, today) === 'expiring-soon');
   const whatsappMessage = expiringEntries.length
-    ? `Kpakpando airtime contracts expiring within 7 days:\n${expiringEntries.map(entry => `• ${entry.client} — ${entry.title}; ends ${formatDate(entry.endDate)}; ${entry.timeSlots.join(', ')} WAT`).join('\n')}`
+    ? `Kpakpando airtime contracts expiring within 7 days:\n${expiringEntries.map(entry => `• ${entry.client} — ${entry.title}; ends ${formatDate(entry.endDate)}; ${entry.timeSlots.map(to12h).join(', ')} WAT`).join('\n')}`
     : 'No Kpakpando airtime contracts are expiring within the next 7 days.';
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`;
   const confirmClashSave = async () => {
@@ -276,7 +276,7 @@ function Dashboard({ expired = false }: { expired?: boolean }) {
       {onAirSlots.length === 0 ? <div className="airing-sub" style={{ padding: '12px 2px 3px' }}>No scheduled airtime on today’s log.</div> : onAirSlots.map((slot, i) => {
         const isNext = i === nextSlotIndex;
         return <div className={`airing-row ${isNext ? 'next' : ''}`} key={`${slot.entry.id}-${slot.time}`}>
-          <div className="airing-time">{slot.time}</div>
+          <div className="airing-time">{to12h(slot.time)}</div>
           <div><div className="entry-title">{slot.entry.title}</div><div className="entry-client">{slot.entry.client} · {slot.entry.type}</div></div>
           {isNext ? <span className="next-tag">Next up</span> : <span className="airing-sub">{slot.time < currentTime ? 'Aired' : 'Scheduled'}</span>}
         </div>;
@@ -329,7 +329,7 @@ function EntryRow({ entry, expired, online, onEdit, onRenew, onDelete }: { entry
     <div className="entry-main"><div className={`type-mark ${entry.type === 'Sponsored Program' ? 'program' : ''}`}>{entry.type === 'Jingle' ? <FileAudio /> : <Mic2 />}</div><div style={{ minWidth: 0 }}><div className="entry-title">{entry.title}</div><div className="entry-client">{entry.client} <span style={{ padding: '0 4px' }}>·</span> {entry.type}</div></div></div>
     <div className="status-cell"><div className="cell-label">Contract</div><div className="status-line"><span className="status-dot" style={{ '--status-color': status === 'expiring-soon' ? '#b48428' : status === 'expired' ? '#a94439' : status === 'not-started' ? '#607883' : '#38816c' } as React.CSSProperties} /><span className={`badge ${status === 'expiring-soon' ? 'expiring-state' : status === 'not-started' ? 'start-state' : status === 'expired' ? 'expired-state' : 'active-state'}`}>{statusText}</span></div></div>
     <div className="expiry-cell"><div className="cell-label">{expired ? 'Ended' : 'Countdown'}</div><div className="cell-value">{expired ? getEntryCountdown(entry) : getEntryCountdown(entry)}</div></div>
-    <div className="schedule-cell"><div className="cell-label">Airing · dates</div><div className="cell-value schedule-info"><div className="schedule-primary">{entry.timeSlots.join(' · ') || 'No time set'}</div><div className="schedule-secondary">{formatDate(entry.startDate)} – {formatDate(entry.endDate)}</div>{entry.type === 'Sponsored Program' && <div className="schedule-secondary">{entry.daysOfWeek.length ? entry.daysOfWeek.map(day => day.slice(0, 3)).join(' · ') : 'Every day'}</div>}</div></div>
+    <div className="schedule-cell"><div className="cell-label">Airing · dates</div><div className="cell-value schedule-info"><div className="schedule-primary">{entry.timeSlots.map(to12h).join(' · ') || 'No time set'}</div><div className="schedule-secondary">{formatDate(entry.startDate)} – {formatDate(entry.endDate)}</div>{entry.type === 'Sponsored Program' && <div className="schedule-secondary">{entry.daysOfWeek.length ? entry.daysOfWeek.map(day => day.slice(0, 3)).join(' · ') : 'Every day'}</div>}</div></div>
     <div className="payment-cell"><div className="cell-label">Payment</div><span className={`badge ${entry.paymentStatus === 'Paid' ? 'paid' : 'unpaid'}`}>{entry.paymentStatus === 'Paid' ? <Check size={11} /> : <CreditCard size={11} />}{entry.paymentStatus}</span></div>
      <div className="entry-actions">{expired ? <><button className="icon-btn" title={online ? 'Renew entry' : 'Reconnect to renew'} aria-label={`Renew ${entry.title}`} onClick={onRenew} disabled={!online} data-testid={`button-renew-${entry.id}`}><RotateCw /></button><button className="icon-btn" title={online ? 'Permanently delete' : 'Reconnect to delete'} aria-label={`Permanently delete ${entry.title}`} onClick={onDelete} disabled={!online} data-testid={`button-delete-${entry.id}`}><Trash2 /></button></> : <><button className="icon-btn" title={online ? 'Edit entry' : 'Reconnect to edit'} aria-label={`Edit ${entry.title}`} onClick={onEdit} disabled={!online} data-testid={`button-edit-${entry.id}`}><Pencil /></button><button className="icon-btn" title={online ? 'Renew entry' : 'Reconnect to renew'} aria-label={`Renew ${entry.title}`} onClick={onRenew} disabled={!online} data-testid={`button-renew-${entry.id}`}><RotateCw /></button><button className="icon-btn" title={online ? 'Remove entry' : 'Reconnect to delete'} aria-label={`Remove ${entry.title}`} onClick={onDelete} disabled={!online} data-testid={`button-remove-${entry.id}`}><Trash2 /></button></>}</div>
   </article>;
@@ -344,7 +344,11 @@ function EntryModal({ state, busy, online, error, onClose, onSubmit }: { state: 
   const [payment, setPayment] = useState(existing?.paymentStatus ?? 'Unpaid');
   const [startDate, setStartDate] = useState(isRenew ? getLagosToday() : existing?.startDate ?? getLagosToday());
   const [endDate, setEndDate] = useState(isRenew ? addDays(getLagosToday(), 30) : existing?.endDate ?? addDays(getLagosToday(), 30));
-  const [times, setTimes] = useState(existing?.timeSlots.join(', ') ?? '');
+  const [times, setTimes] = useState(() => (existing?.timeSlots.length ? existing.timeSlots : ['']).map(time => {
+    const [h, m] = time.split(':');
+    return time ? { h: String(Number(h) % 12 || 12), m, p: Number(h) < 12 ? 'AM' : 'PM' } : { h: '', m: '00', p: 'AM' };
+  }));
+  const setTime = (index: number, part: 'h' | 'm' | 'p', value: string) => setTimes(current => current.map((row, i) => i === index ? { ...row, [part]: value } : row));
   const [days, setDays] = useState<Weekday[]>(existing?.daysOfWeek ?? []);
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [validation, setValidation] = useState('');
@@ -352,10 +356,10 @@ function EntryModal({ state, busy, online, error, onClose, onSubmit }: { state: 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!online) return setValidation('You are offline. Reconnect before saving changes.');
-    const slots = times.split(',').map(item => item.trim()).filter(Boolean);
+    const slots = times.filter(row => row.h).map(row => `${String(Number(row.h) % 12 + (row.p === 'PM' ? 12 : 0)).padStart(2, '0')}:${row.m}`);
     if (!client.trim() || !title.trim()) return setValidation('Client and title are required.');
     if (!startDate || !endDate || endDate < startDate) return setValidation('End date must be on or after the start date.');
-    if (!slots.length || slots.some(time => !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))) return setValidation('Enter one or more times in 24-hour HH:mm format, separated by commas.');
+    if (!slots.length || slots.length < times.length) return setValidation('Choose an hour for every airing time, or remove the empty one.');
     setValidation('');
     onSubmit({ type, client: client.trim(), title: title.trim(), paymentStatus: payment, startDate, endDate, timeSlots: Array.from(new Set(slots)).sort(), daysOfWeek: type === 'Sponsored Program' ? days : [], notes: notes.trim() || undefined });
   };
@@ -372,7 +376,15 @@ function EntryModal({ state, busy, online, error, onClose, onSubmit }: { state: 
           <div className="field"><label htmlFor="entry-title">Title / program name</label><input id="entry-title" value={title} onChange={event => setTitle(event.target.value)} maxLength={160} placeholder="What goes on air?" data-testid="input-title" /></div>
           <div className="field"><label htmlFor="entry-start">Start date</label><input id="entry-start" type="date" value={startDate} onChange={event => setStartDate(event.target.value)} data-testid="input-start-date" /></div>
           <div className="field"><label htmlFor="entry-end">End date</label><input id="entry-end" type="date" value={endDate} onChange={event => setEndDate(event.target.value)} data-testid="input-end-date" /></div>
-          <div className="field full"><label htmlFor="entry-times">Airing times · 24-hour, comma separated</label><input id="entry-times" value={times} onChange={event => setTimes(event.target.value)} placeholder="06:30, 12:45, 19:50" data-testid="input-time-slots" /></div>
+          <div className="field full"><label>Airing times</label>
+            {times.map((row, index) => <div key={index} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+              <select aria-label="Hour" value={row.h} onChange={event => setTime(index, 'h', event.target.value)}><option value="">Hour</option>{Array.from({ length: 12 }, (_, i) => String(i + 1)).map(h => <option key={h}>{h}</option>)}</select>
+              <select aria-label="Minute" value={row.m} onChange={event => setTime(index, 'm', event.target.value)}>{Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')).map(m => <option key={m}>{m}</option>)}</select>
+              <select aria-label="AM or PM" value={row.p} onChange={event => setTime(index, 'p', event.target.value)}><option>AM</option><option>PM</option></select>
+              {times.length > 1 && <button type="button" className="quiet-btn" onClick={() => setTimes(current => current.filter((_, i) => i !== index))}>Remove</button>}
+            </div>)}
+            <button type="button" className="quiet-btn" onClick={() => setTimes(current => [...current, { h: '', m: '00', p: 'AM' }])}>+ Add another time</button>
+          </div>
           {type === 'Sponsored Program' && <div className="field full"><label>Days of week · leave unselected for every day</label><div className="days">{weekdays.map(day => <button key={day} type="button" className={`day-chip ${days.includes(day) ? 'selected' : ''}`} onClick={() => toggleDay(day)} aria-pressed={days.includes(day)} data-testid={`day-${day.toLowerCase()}`}>{day.slice(0, 3)}</button>)}</div></div>}
           <div className="field full"><label htmlFor="entry-notes">Notes · optional</label><textarea id="entry-notes" value={notes} onChange={event => setNotes(event.target.value)} maxLength={500} placeholder="Production or scheduling notes" data-testid="input-notes" /></div>
         </div>
@@ -398,7 +410,7 @@ function ClashConfirmation({ conflicts, online, onCancel, onContinue }: { confli
       <div className="modal-head"><div className="clash-heading"><AlertTriangle size={20} /><div><h2 id="clash-title">Schedule overlap</h2><p>This booking shares airtime with an existing entry.</p></div></div><button className="icon-btn" onClick={onCancel} aria-label="Return to schedule"><X /></button></div>
       <div className="modal-body">
         <p className="confirm-copy">These active bookings share at least one time, weekday, and contract date:</p>
-        <ul className="clash-list">{conflicts.map(entry => <li key={entry.id}><strong>{entry.title}</strong><span>{entry.client} · {entry.timeSlots.join(', ')} WAT</span><small>{formatDate(entry.startDate)} – {formatDate(entry.endDate)}{entry.type === 'Sponsored Program' && entry.daysOfWeek.length > 0 ? ` · ${entry.daysOfWeek.map(day => day.slice(0, 3)).join(', ')}` : ''}</small></li>)}</ul>
+        <ul className="clash-list">{conflicts.map(entry => <li key={entry.id}><strong>{entry.title}</strong><span>{entry.client} · {entry.timeSlots.map(to12h).join(', ')} WAT</span><small>{formatDate(entry.startDate)} – {formatDate(entry.endDate)}{entry.type === 'Sponsored Program' && entry.daysOfWeek.length > 0 ? ` · ${entry.daysOfWeek.map(day => day.slice(0, 3)).join(', ')}` : ''}</small></li>)}</ul>
         {!online && <div className="alert-note">You are offline. Reconnect before saving this overlapping schedule.</div>}
         <div className="modal-actions"><button className="quiet-btn" onClick={onCancel}>Edit schedule</button><button className="primary-btn" onClick={onContinue} disabled={!online} data-testid="button-save-clashing-entry">Save anyway</button></div>
       </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Download, Printer } from 'lucide-react';
-import { getEntryStatus, type AirtimeEntry } from '@/lib/airtime-api';
+import { to12h, getEntryStatus, type AirtimeEntry } from '@/lib/airtime-api';
 
 type PrintKind = 'today' | 'active' | 'expiring';
 type TodaySlot = { entry: AirtimeEntry; time: string };
@@ -14,7 +14,7 @@ function printDateTime() {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-    hourCycle: 'h23',
+    hourCycle: 'h12',
   }).format(new Date());
 }
 
@@ -50,7 +50,7 @@ export function PrintTools({ entries, todaySlots, today }: { entries: AirtimeEnt
         getEntryStatus(entry, today),
         entry.startDate,
         entry.endDate,
-        entry.timeSlots.join(' | '),
+        entry.timeSlots.map(to12h).join(' | '),
         entry.type === 'Sponsored Program' ? (entry.daysOfWeek.length ? entry.daysOfWeek.join(' | ') : 'Every day') : '',
         entry.notes ?? '',
       ]),
@@ -119,13 +119,13 @@ function PrintSheet({ kind, entries, todaySlots, today }: { kind: PrintKind; ent
     {kind === 'today' ? <table className="print-table">
       <thead><tr><th>Time</th><th>Client</th><th>Title</th><th>Type</th><th>Aired</th><th>Initials</th></tr></thead>
       <tbody>{logRows.length ? logRows.map((slot, index) => <tr key={`${slot.entry.id}-${slot.time}-${index}`}>
-        <td>{slot.time}</td><td>{slot.entry.client}</td><td>{slot.entry.title}</td><td>{slot.entry.type}</td><td><span className="print-checkbox" /></td><td className="print-initials" />
+        <td>{to12h(slot.time)}</td><td>{slot.entry.client}</td><td>{slot.entry.title}</td><td>{slot.entry.type}</td><td><span className="print-checkbox" /></td><td className="print-initials" />
       </tr>) : <tr><td colSpan={6}>No airtime is scheduled for today.</td></tr>}</tbody>
     </table> : <table className="print-table">
       <thead><tr><th>Client</th><th>Title</th><th>Type</th><th>Payment</th><th>Contract dates</th><th>Times · WAT</th>{kind === 'expiring' && <th>Days left</th>}</tr></thead>
       <tbody>{(kind === 'active' ? activeEntries : expiringEntries).length
         ? (kind === 'active' ? activeEntries : expiringEntries).map(entry => <tr key={entry.id}>
-          <td>{entry.client}</td><td>{entry.title}</td><td>{entry.type}</td><td>{entry.paymentStatus}</td><td>{entry.startDate} – {entry.endDate}</td><td>{entry.timeSlots.join(', ')}</td>{kind === 'expiring' && <td>{getEntryStatus(entry, today) === 'expiring-soon' ? (entry.endDate === today ? 'Ends today' : `${Math.ceil((Date.parse(`${entry.endDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)} days`) : ''}</td>}
+          <td>{entry.client}</td><td>{entry.title}</td><td>{entry.type}</td><td>{entry.paymentStatus}</td><td>{entry.startDate} – {entry.endDate}</td><td>{entry.timeSlots.map(to12h).join(', ')}</td>{kind === 'expiring' && <td>{getEntryStatus(entry, today) === 'expiring-soon' ? (entry.endDate === today ? 'Ends today' : `${Math.ceil((Date.parse(`${entry.endDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)} days`) : ''}</td>}
         </tr>)
         : <tr><td colSpan={kind === 'expiring' ? 7 : 6}>No entries in this list.</td></tr>}</tbody>
     </table>}
