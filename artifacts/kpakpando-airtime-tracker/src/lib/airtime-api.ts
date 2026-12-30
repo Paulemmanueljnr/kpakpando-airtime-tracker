@@ -9,7 +9,7 @@ import {
   setBaseUrl,
   updateEntry as apiUpdateEntry,
   type AirtimeEntry as BaseEntry,
-  type AirtimeEntryInput,
+  type AirtimeEntryInput as BaseInput,
   type AirtimeType,
   type DashboardSummary,
   type PaymentStatus,
@@ -17,13 +17,15 @@ import {
 } from "@workspace/api-client-react";
 
 export type AirtimeEntry = BaseEntry & {
+  slotInfo?: Record<string, { until?: string; news?: boolean }>;
   pausedAt?: string | null;
   pauseReason?: string | null;
   history?: { event: string; at: string; reason?: string }[];
 };
 
+export type AirtimeEntryInput = BaseInput & { slotInfo?: Record<string, { until?: string; news?: boolean }>; };
+
 export type {
-  AirtimeEntryInput,
   AirtimeType,
   DashboardSummary,
   PaymentStatus,
@@ -337,4 +339,11 @@ export async function setPaused(id: string, action: "pause" | "resume", reason =
     body: JSON.stringify({ reason }),
   });
   if (!result.ok) throw new Error("The change could not be saved.");
+}
+
+export function slotLabel(entry: Pick<AirtimeEntry, "slotInfo">, time: string): string {
+  const info = entry.slotInfo?.[time];
+  if (info?.news) return `After ${to12h(time)} news`;
+  if (info?.until) return `${to12h(time)} – ${to12h(info.until)}`;
+  return to12h(time);
 }

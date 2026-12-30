@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bell, BellRing, Check, Clock3, Volume2, VolumeX } from 'lucide-react';
 import { FloatingAlertWindow } from '@/components/floating-alert-window';
 import { PhonePushAlerts } from '@/components/phone-push-alerts';
-import { to12h,
+import { to12h, slotLabel,
   getEntryStatus,
   getLagosToday,
   getLagosWeekday,
@@ -308,7 +308,7 @@ export function OnAirAlarm({ entries }: { entries: AirtimeEntry[] }) {
       if (reminder && !remindersRef.current.has(reminder.key)) {
         remindersRef.current.add(reminder.key);
         writeStoredKeys(REMINDER_STORAGE_KEY, remindersRef.current);
-        const message = `${reminder.entry.title} (${reminder.entry.client}) at ${to12h(reminder.time)}`;
+        const message = `${reminder.entry.title} (${reminder.entry.client}) at ${slotLabel(reminder.entry, reminder.time)}`;
         if (armedRef.current && !mutedRef.current && audioRef.current?.state === 'running') {
           playSoftChime(audioRef.current);
         }
@@ -325,7 +325,7 @@ export function OnAirAlarm({ entries }: { entries: AirtimeEntry[] }) {
         const nextActive = [...activeRef.current, slot];
         activeRef.current = nextActive;
         setActiveAlarms(nextActive);
-        notify('TIME NOW', `${slot.entry.title} (${slot.entry.client}) - ${to12h(slot.time)}`, `air-${slot.key}`);
+        notify('TIME NOW', `${slot.entry.title} (${slot.entry.client}) - ${slotLabel(slot.entry, slot.time)}`, `air-${slot.key}`);
       }
     }
 
@@ -567,7 +567,7 @@ export function OnAirAlarm({ entries }: { entries: AirtimeEntry[] }) {
         <div className="alarm-overline"><Clock3 size={13} /> NEXT UP · WAT</div>
         {nextSlot ? <>
           <div className="next-up-title">{nextSlot.entry.title} <span>({nextSlot.entry.client})</span></div>
-          <div className="alarm-caption">Scheduled {nextSlot.date === today ? 'today' : nextSlotDay} at {to12h(nextSlot.time)}</div>
+          <div className="alarm-caption">Scheduled {nextSlot.date === today ? 'today' : nextSlotDay} at {slotLabel(nextSlot.entry, nextSlot.time)}</div>
         </> : <div className="next-up-title">No scheduled slots in the next 7 days</div>}
       </div>
       <div className="next-up-countdown" aria-label={nextSlot ? `Time until ${nextSlot.entry.title}` : 'No upcoming slot in the next 7 days'}>
@@ -606,8 +606,8 @@ export function OnAirAlarm({ entries }: { entries: AirtimeEntry[] }) {
     </div>}
     <PhonePushAlerts />
     <FloatingAlertWindow
-      ringing={activeAlarms.map(slot => ({ key: slot.key, title: slot.entry.title, client: slot.entry.client, time: to12h(slot.time) }))}
-      next={nextSlot ? { title: nextSlot.entry.title, client: nextSlot.entry.client, time: to12h(nextSlot.time), timestamp: nextSlot.timestamp } : null}
+      ringing={activeAlarms.map(slot => ({ key: slot.key, title: slot.entry.title, client: slot.entry.client, time: slotLabel(slot.entry, slot.time) }))}
+      next={nextSlot ? { title: nextSlot.entry.title, client: nextSlot.entry.client, time: slotLabel(nextSlot.entry, nextSlot.time), timestamp: nextSlot.timestamp } : null}
       nowMs={nowMs}
       onAcknowledge={(key: string) => {
         const slot = activeAlarms.find(s => s.key === key);
@@ -619,13 +619,13 @@ export function OnAirAlarm({ entries }: { entries: AirtimeEntry[] }) {
 
     {comingUp && <div className="alarm-banner alarm-banner-upcoming" role="status">
       <Bell size={19} />
-      <span>Coming up in 5 min: {comingUp.entry.title} ({comingUp.entry.client}) at {to12h(comingUp.time)}</span>
+      <span>Coming up in 5 min: {comingUp.entry.title} ({comingUp.entry.client}) at {slotLabel(comingUp.entry, comingUp.time)}</span>
     </div>}
 
     {activeAlarms.map(slot => <div className="alarm-banner alarm-banner-now" role="alert" key={slot.key}>
       <BellRing size={21} />
-      <span>TIME NOW: {slot.entry.title} ({slot.entry.client}) - {to12h(slot.time)}</span>
-      <button type="button" className="alarm-acknowledge" onClick={() => acknowledge(slot)} aria-label={`Acknowledge ${slot.entry.title} at ${to12h(slot.time)}`}>
+      <span>TIME NOW: {slot.entry.title} ({slot.entry.client}) - {slotLabel(slot.entry, slot.time)}</span>
+      <button type="button" className="alarm-acknowledge" onClick={() => acknowledge(slot)} aria-label={`Acknowledge ${slot.entry.title} at ${slotLabel(slot.entry, slot.time)}`}>
         <Check size={16} /> Acknowledge
       </button>
     </div>)}

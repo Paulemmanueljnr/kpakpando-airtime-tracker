@@ -23,6 +23,7 @@ interface SlotRow {
   client: string;
   time_slots: string;
   days_of_week: string;
+  slot_info: string;
 }
 interface AlertRow {
   slot_key: string;
@@ -197,7 +198,7 @@ async function checkAlerts(env: PushEnv): Promise<void> {
       let rows = cache.get(p.day);
       if (!rows) {
         const result = await env.DB.prepare(
-          "SELECT title, client, time_slots, days_of_week FROM airtime_entries WHERE start_date <= ? AND end_date >= ? AND paused_at IS NULL",
+          "SELECT title, client, time_slots, days_of_week, slot_info FROM airtime_entries WHERE start_date <= ? AND end_date >= ? AND paused_at IS NULL",
         )
           .bind(p.day, p.day)
           .all<SlotRow>();
@@ -213,7 +214,11 @@ async function checkAlerts(env: PushEnv): Promise<void> {
       const [h, m] = p.time.split(":").map(Number);
       const shown = `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
       const title = group.kind === "now" ? `TIME NOW - ${shown}` : `Coming up in 5 min - ${shown}`;
-      const body = due.map((row) => `${row.title} (${row.client})`).join("\n");
+      const body = due.map((row) => {
+        const info = JSON.parse(row.slot_info || "{}")[p.time];
+        const note = info?.news ? " - after the news" : info?.until ? ` - any time until ${info.until}` : "";
+        return `${row.title} (${row.client})${note}`;
+      }).join("\n");
       const insert = await env.DB.prepare(
         "INSERT OR IGNORE INTO push_alerts (slot_key, kind, title, body, batch, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       )

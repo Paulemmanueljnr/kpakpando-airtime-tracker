@@ -26,6 +26,7 @@ interface AirtimeEntry {
   pausedAt: string | null;
   pauseReason: string | null;
   history: HistoryItem[];
+  slotInfo: Record<string, { until?: string; news?: boolean }>;
 }
 
 interface HistoryItem {
@@ -44,6 +45,7 @@ interface AirtimeEntryInput {
   timeSlots: string[];
   daysOfWeek?: Weekday[];
   notes?: string;
+  slotInfo?: Record<string, { until?: string; news?: boolean }>;
 }
 
 interface D1Result<T = unknown> {
@@ -84,6 +86,7 @@ interface EntryRow {
   paused_at: string | null;
   pause_reason: string | null;
   history: string;
+  slot_info: string;
 }
 
 const WEEKDAYS: Weekday[] = [
@@ -180,6 +183,7 @@ function toEntry(row: EntryRow): AirtimeEntry {
     pausedAt: row.paused_at,
     pauseReason: row.pause_reason,
     history: JSON.parse(row.history || "[]") as HistoryItem[],
+    slotInfo: JSON.parse(row.slot_info || "{}"),
   };
 }
 
@@ -235,6 +239,7 @@ function parseEntryInput(value: unknown): AirtimeEntryInput | null {
     timeSlots: [...new Set(input.timeSlots as string[])].sort(),
     daysOfWeek: [...new Set(daysOfWeek as Weekday[])],
     notes: typeof input.notes === "string" ? input.notes.trim() : undefined,
+    slotInfo: input.slotInfo && typeof input.slotInfo === "object" ? (input.slotInfo as Record<string, { until?: string; news?: boolean }>) : {},
   };
 }
 
@@ -362,7 +367,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       await env.DB.prepare(
         `UPDATE airtime_entries
          SET type = ?, client = ?, title = ?, payment_status = ?, start_date = ?, end_date = ?,
-             time_slots = ?, days_of_week = ?, notes = ?, history = ?
+             time_slots = ?, days_of_week = ?, notes = ?, history = ?, slot_info = ?
          WHERE id = ?`,
       )
         .bind(
@@ -376,6 +381,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           JSON.stringify(input.daysOfWeek),
           input.notes ?? null,
           JSON.stringify(history),
+          JSON.stringify(input.slotInfo ?? {}),
           id,
         )
         .run();
@@ -404,8 +410,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     const createdAt = new Date().toISOString();
     await env.DB.prepare(
       `INSERT INTO airtime_entries
-        (id, type, client, title, payment_status, start_date, end_date, time_slots, days_of_week, notes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, type, client, title, payment_status, start_date, end_date, time_slots, days_of_week, notes, created_at, slot_info)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -419,6 +425,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         JSON.stringify(input.daysOfWeek),
         input.notes ?? null,
         createdAt,
+        JSON.stringify(input.slotInfo ?? {}),
       )
       .run();
     const created = await env.DB.prepare("SELECT * FROM airtime_entries WHERE id = ?")

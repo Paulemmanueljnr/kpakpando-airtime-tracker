@@ -8,7 +8,7 @@ import { OnAirAlarm } from '@/components/on-air-alarm';
 import { useOnlineStatus } from '@/hooks/use-online-status';
 import { findScheduleClashes } from '@/lib/entry-schedule';
 import stationLogo from '@assets/kpakpando_logo_original_1791056328993.png';
-import { to12h, setPaused,
+import { to12h, slotLabel, setPaused,
   useCreateEntry,
   useDeleteEntry,
   useGetDashboardSummary,
@@ -288,7 +288,7 @@ function Dashboard({ expired = false }: { expired?: boolean }) {
       {onAirSlots.length === 0 ? <div className="airing-sub" style={{ padding: '12px 2px 3px' }}>No scheduled airtime on today’s log.</div> : onAirSlots.map((slot, i) => {
         const isNext = i === nextSlotIndex;
         return <div className={`airing-row ${isNext ? 'next' : ''}`} key={`${slot.entry.id}-${slot.time}`}>
-          <div className="airing-time">{to12h(slot.time)}</div>
+          <div className="airing-time">{slotLabel(slot.entry, slot.time)}</div>
           <div><div className="entry-title">{slot.entry.title}</div><div className="entry-client">{slot.entry.client} · {slot.entry.type}</div></div>
           {isNext ? <span className="next-tag">Next up</span> : <span className="airing-sub">{slot.time < currentTime ? 'Aired' : 'Scheduled'}</span>}
         </div>;
@@ -341,7 +341,7 @@ function EntryRow({ entry, expired, online, onPause, onEdit, onRenew, onDelete }
     <div className="entry-main"><div className={`type-mark ${entry.type === 'Sponsored Program' ? 'program' : ''}`}>{entry.type === 'Jingle' ? <FileAudio /> : <Mic2 />}</div><div style={{ minWidth: 0 }}><div className="entry-title">{entry.title}{entry.pausedAt && <span style={{ marginLeft: 8, padding: '1px 8px', borderRadius: 99, background: '#8884', fontSize: 11 }}>Paused{entry.pauseReason ? ` · ${entry.pauseReason}` : ''}</span>}</div><details style={{ fontSize: 11 }}><summary>History</summary>{[{ event: 'created', at: entry.createdAt, reason: '' }, ...(entry.history ?? [])].map((item, i) => <div key={i}>{item.event} · {formatDate(getLagosToday(new Date(item.at)))}{item.reason ? ` · ${item.reason}` : ''}</div>)}</details><div className="entry-client">{entry.client} <span style={{ padding: '0 4px' }}>·</span> {entry.type}</div></div></div>
     <div className="status-cell"><div className="cell-label">Contract</div><div className="status-line"><span className="status-dot" style={{ '--status-color': entry.pausedAt ? '#888888' : status === 'expiring-soon' ? '#b48428' : status === 'expired' ? '#a94439' : status === 'not-started' ? '#607883' : '#38816c' } as React.CSSProperties} /><span style={entry.pausedAt ? { background: '#8883', color: 'inherit' } : undefined} className={`badge ${status === 'expiring-soon' ? 'expiring-state' : status === 'not-started' ? 'start-state' : status === 'expired' ? 'expired-state' : 'active-state'}`}>{statusText}</span></div></div>
     <div className="expiry-cell"><div className="cell-label">{expired ? 'Ended' : 'Countdown'}</div><div className="cell-value">{expired ? getEntryCountdown(entry) : getEntryCountdown(entry)}</div></div>
-    <div className="schedule-cell"><div className="cell-label">Airing · dates</div><div className="cell-value schedule-info"><div className="schedule-primary">{entry.timeSlots.map(to12h).join(' · ') || 'No time set'}</div><div className="schedule-secondary">{formatDate(entry.startDate)} – {formatDate(entry.endDate)}</div>{entry.type === 'Sponsored Program' && <div className="schedule-secondary">{entry.daysOfWeek.length ? entry.daysOfWeek.map(day => day.slice(0, 3)).join(' · ') : 'Every day'}</div>}</div></div>
+    <div className="schedule-cell"><div className="cell-label">Airing · dates</div><div className="cell-value schedule-info"><div className="schedule-primary">{entry.timeSlots.map(time => slotLabel(entry, time)).join(' · ') || 'No time set'}</div><div className="schedule-secondary">{formatDate(entry.startDate)} – {formatDate(entry.endDate)}</div>{entry.type === 'Sponsored Program' && <div className="schedule-secondary">{entry.daysOfWeek.length ? entry.daysOfWeek.map(day => day.slice(0, 3)).join(' · ') : 'Every day'}</div>}</div></div>
     <div className="payment-cell"><div className="cell-label">Payment</div><span className={`badge ${entry.paymentStatus === 'Paid' ? 'paid' : 'unpaid'}`}>{entry.paymentStatus === 'Paid' ? <Check size={11} /> : <CreditCard size={11} />}{entry.paymentStatus}</span></div>
      <div className="entry-actions">{expired ? <><button className="icon-btn" title={online ? 'Renew entry' : 'Reconnect to renew'} aria-label={`Renew ${entry.title}`} onClick={onRenew} disabled={!online} data-testid={`button-renew-${entry.id}`}><RotateCw /></button><button className="icon-btn" title={online ? 'Permanently delete' : 'Reconnect to delete'} aria-label={`Permanently delete ${entry.title}`} onClick={onDelete} disabled={!online} data-testid={`button-delete-${entry.id}`}><Trash2 /></button></> : <><button type="button" className="icon-btn" onClick={onPause} disabled={!online || isDemoMode} title={entry.pausedAt ? 'Resume advert' : 'Pause advert'} aria-label={`${entry.pausedAt ? 'Resume' : 'Pause'} ${entry.title}`}>{entry.pausedAt ? <PlayIcon /> : <PauseIcon />}</button><button className="icon-btn" title={online ? 'Edit entry' : 'Reconnect to edit'} aria-label={`Edit ${entry.title}`} onClick={onEdit} disabled={!online} data-testid={`button-edit-${entry.id}`}><Pencil /></button><button className="icon-btn" title={online ? 'Renew entry' : 'Reconnect to renew'} aria-label={`Renew ${entry.title}`} onClick={onRenew} disabled={!online} data-testid={`button-renew-${entry.id}`}><RotateCw /></button><button className="icon-btn" title={online ? 'Remove entry' : 'Reconnect to delete'} aria-label={`Remove ${entry.title}`} onClick={onDelete} disabled={!online} data-testid={`button-remove-${entry.id}`}><Trash2 /></button></>}</div>
   </article>;
@@ -358,9 +358,13 @@ function EntryModal({ entries, state, busy, online, error, onClose, onSubmit }: 
   const [endDate, setEndDate] = useState(isRenew ? addDays(getLagosToday(), 30) : existing?.endDate ?? addDays(getLagosToday(), 30));
   const [times, setTimes] = useState(() => (existing?.timeSlots.length ? existing.timeSlots : ['']).map(time => {
     const [h, m] = time.split(':');
-    return time ? { h: String(Number(h) % 12 || 12), m, p: Number(h) < 12 ? 'AM' : 'PM' } : { h: '', m: '00', p: 'AM' };
+    const info = existing?.slotInfo?.[time];
+    const [uh, um] = (info?.until ?? '').split(':');
+    const end = info?.until ? { h2: String(Number(uh) % 12 || 12), m2: um, p2: Number(uh) < 12 ? 'AM' : 'PM' } : { h2: '', m2: '00', p2: 'AM' };
+    const k = info?.news ? 'news' : info?.until ? 'between' : 'at';
+    return time ? { k, ...end, h: String(Number(h) % 12 || 12), m, p: Number(h) < 12 ? 'AM' : 'PM' } : { k, ...end, h: '', m: '00', p: 'AM' };
   }));
-  const setTime = (index: number, part: 'h' | 'm' | 'p', value: string) => setTimes(current => current.map((row, i) => i === index ? { ...row, [part]: value } : row));
+  const setTime = (index: number, part: 'k' | 'h' | 'm' | 'p' | 'h2' | 'm2' | 'p2', value: string) => setTimes(current => current.map((row, i) => i === index ? { ...row, [part]: value } : row));
   const [days, setDays] = useState<Weekday[]>(existing?.daysOfWeek ?? []);
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [validation, setValidation] = useState('');
@@ -372,8 +376,19 @@ function EntryModal({ entries, state, busy, online, error, onClose, onSubmit }: 
     if (!client.trim() || !title.trim()) return setValidation('Client and title are required.');
     if (!startDate || !endDate || endDate < startDate) return setValidation('End date must be on or after the start date.');
     if (!slots.length || slots.length < times.length) return setValidation('Choose an hour for every airing time, or remove the empty one.');
+    const to24 = (h: string, m: string, p: string) => `${String(Number(h) % 12 + (p === 'PM' ? 12 : 0)).padStart(2, '0')}:${m}`;
+    const slotInfo: Record<string, { until?: string; news?: boolean }> = {};
+    for (const row of times) {
+      const start = to24(row.h, row.m, row.p);
+      if (row.k === 'news') slotInfo[start] = { news: true };
+      if (row.k === 'between') {
+        const until = to24(row.h2, row.m2, row.p2);
+        if (!row.h2 || until <= start) return setValidation('For a "between" booking, choose an end time later than the start.');
+        slotInfo[start] = { until };
+      }
+    }
     setValidation('');
-    onSubmit({ type, client: client.trim(), title: title.trim(), paymentStatus: payment, startDate, endDate, timeSlots: Array.from(new Set(slots)).sort(), daysOfWeek: type === 'Sponsored Program' ? days : [], notes: notes.trim() || undefined });
+    onSubmit({ slotInfo, type, client: client.trim(), title: title.trim(), paymentStatus: payment, startDate, endDate, timeSlots: Array.from(new Set(slots)).sort(), daysOfWeek: type === 'Sponsored Program' ? days : [], notes: notes.trim() || undefined });
   };
   const heading = state.kind === 'create' ? 'Add airtime' : state.kind === 'renew' ? 'Renew airtime' : 'Edit airtime';
   return <div className="modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
@@ -389,13 +404,20 @@ function EntryModal({ entries, state, busy, online, error, onClose, onSubmit }: 
           <div className="field"><label htmlFor="entry-start">Start date</label><input id="entry-start" type="date" value={startDate} onChange={event => setStartDate(event.target.value)} data-testid="input-start-date" /></div>
           <div className="field"><label htmlFor="entry-end">End date</label><input id="entry-end" type="date" value={endDate} onChange={event => setEndDate(event.target.value)} data-testid="input-end-date" /></div>
           <div className="field full"><label>Airing times</label>
-            {times.map((row, index) => <div key={index} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+            {times.map((row, index) => <div key={index} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <select aria-label="Booking kind" value={row.k} onChange={event => setTime(index, 'k', event.target.value)}><option value="at">At</option><option value="between">Between</option><option value="news">After news at</option></select>
               <select aria-label="Hour" value={row.h} onChange={event => setTime(index, 'h', event.target.value)}><option value="">Hour</option>{Array.from({ length: 12 }, (_, i) => String(i + 1)).map(h => <option key={h}>{h}</option>)}</select>
               <select aria-label="Minute" value={row.m} onChange={event => setTime(index, 'm', event.target.value)}>{Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')).map(m => <option key={m}>{m}</option>)}</select>
               <select aria-label="AM or PM" value={row.p} onChange={event => setTime(index, 'p', event.target.value)}><option>AM</option><option>PM</option></select>
+              {row.k === 'between' && <>
+                <span>and</span>
+                <select aria-label="End hour" value={row.h2} onChange={event => setTime(index, 'h2', event.target.value)}><option value="">Hour</option>{Array.from({ length: 12 }, (_, i) => String(i + 1)).map(h => <option key={h}>{h}</option>)}</select>
+                <select aria-label="End minute" value={row.m2} onChange={event => setTime(index, 'm2', event.target.value)}>{Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')).map(m => <option key={m}>{m}</option>)}</select>
+                <select aria-label="End AM or PM" value={row.p2} onChange={event => setTime(index, 'p2', event.target.value)}><option>AM</option><option>PM</option></select>
+              </>}
               {times.length > 1 && <button type="button" className="quiet-btn" onClick={() => setTimes(current => current.filter((_, i) => i !== index))}>Remove</button>}
             </div>)}
-            <button type="button" className="quiet-btn" onClick={() => setTimes(current => [...current, { h: '', m: '00', p: 'AM' }])}>+ Add another time</button>
+            <button type="button" className="quiet-btn" onClick={() => setTimes(current => [...current, { k: 'at', h: '', m: '00', p: 'AM', h2: '', m2: '00', p2: 'AM' }])}>+ Add another time</button>
             {times.filter(row => row.h).map((row, index) => {
               const slot = `${String(Number(row.h) % 12 + (row.p === 'PM' ? 12 : 0)).padStart(2, '0')}:${row.m}`;
               const busyWith = findScheduleClashes({ type, client, title, paymentStatus: payment, startDate, endDate, timeSlots: [slot], daysOfWeek: type === 'Sponsored Program' ? days : [] }, entries, getLagosToday(), state.kind === 'create' ? undefined : existing?.id);
