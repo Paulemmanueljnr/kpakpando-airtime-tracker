@@ -318,7 +318,7 @@ function Dashboard({ expired = false }: { expired?: boolean }) {
             filtered.map(entry => <EntryRow key={entry.id} entry={entry} expired={expired} online={online} onPause={() => void togglePause(entry)} onEdit={() => setModal({ kind: 'edit', entry })} onRenew={() => setModal({ kind: 'renew', entry })} onDelete={() => setModal({ kind: 'delete', entry })} />)}
     </div>
     {actionError && !modal && <div className="alert-note" role="alert">A change could not be saved. Check the connection and try again.</div>}
-    {modal && modal.kind !== 'delete' && <EntryModal state={modal} busy={createEntry.isPending || updateEntry.isPending} online={online} error={actionError instanceof Error ? actionError.message : ''} onClose={closeModal} onSubmit={handleSubmit} />}
+    {modal && modal.kind !== 'delete' && <EntryModal entries={entries} state={modal} busy={createEntry.isPending || updateEntry.isPending} online={online} error={actionError instanceof Error ? actionError.message : ''} onClose={closeModal} onSubmit={handleSubmit} />}
     {modal?.kind === 'delete' && <ConfirmDelete entry={modal.entry} expired={expired} busy={deleteEntry.isPending} online={online} onCancel={closeModal} onConfirm={() => void handleDelete(modal.entry)} />}
     {clashPrompt && <ClashConfirmation conflicts={clashPrompt.conflicts} online={online} onCancel={() => setClashPrompt(null)} onContinue={() => void confirmClashSave()} />}
     {toast && <div className="toast" role="status">{toast}</div>}
@@ -347,7 +347,7 @@ function EntryRow({ entry, expired, online, onPause, onEdit, onRenew, onDelete }
   </article>;
 }
 
-function EntryModal({ state, busy, online, error, onClose, onSubmit }: { state: Exclude<ModalState, { kind: 'delete' }>; busy: boolean; online: boolean; error: string; onClose: () => void; onSubmit: (data: AirtimeEntryInput) => void }) {
+function EntryModal({ entries, state, busy, online, error, onClose, onSubmit }: { entries: AirtimeEntry[]; state: Exclude<ModalState, { kind: 'delete' }>; busy: boolean; online: boolean; error: string; onClose: () => void; onSubmit: (data: AirtimeEntryInput) => void }) {
   const existing = state.kind === 'create' ? undefined : state.entry;
   const isRenew = state.kind === 'renew';
   const [type, setType] = useState<AirtimeType>(existing?.type ?? 'Jingle');
@@ -396,6 +396,13 @@ function EntryModal({ state, busy, online, error, onClose, onSubmit }: { state: 
               {times.length > 1 && <button type="button" className="quiet-btn" onClick={() => setTimes(current => current.filter((_, i) => i !== index))}>Remove</button>}
             </div>)}
             <button type="button" className="quiet-btn" onClick={() => setTimes(current => [...current, { h: '', m: '00', p: 'AM' }])}>+ Add another time</button>
+            {times.filter(row => row.h).map((row, index) => {
+              const slot = `${String(Number(row.h) % 12 + (row.p === 'PM' ? 12 : 0)).padStart(2, '0')}:${row.m}`;
+              const busyWith = findScheduleClashes({ type, client, title, paymentStatus: payment, startDate, endDate, timeSlots: [slot], daysOfWeek: type === 'Sponsored Program' ? days : [] }, entries, getLagosToday(), state.kind === 'create' ? undefined : existing?.id);
+              if (!busyWith.length) return null;
+              const word = busyWith.every(item => item.type === 'Jingle') ? 'jingle' : 'booking';
+              return <div key={`busy-${index}`} className="alert-note" role="status"><strong>{busyWith.length} {word}{busyWith.length === 1 ? '' : 's'} already at {to12h(slot)}:</strong> {busyWith.map(item => `${item.title} (${item.client})`).join(', ')}</div>;
+            })}
           </div>
           {type === 'Sponsored Program' && <div className="field full"><label>Days of week · leave unselected for every day</label><div className="days">{weekdays.map(day => <button key={day} type="button" className={`day-chip ${days.includes(day) ? 'selected' : ''}`} onClick={() => toggleDay(day)} aria-pressed={days.includes(day)} data-testid={`day-${day.toLowerCase()}`}>{day.slice(0, 3)}</button>)}</div></div>}
           <div className="field full"><label htmlFor="entry-notes">Notes · optional</label><textarea id="entry-notes" value={notes} onChange={event => setNotes(event.target.value)} maxLength={500} placeholder="Production or scheduling notes" data-testid="input-notes" /></div>
